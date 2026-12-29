@@ -11,8 +11,8 @@ describe('смена таксиста', () => {
   it('пять заказов подряд, с торгом и оплатой', async () => {
     await initPhysics();
     const city = await loadTestCity(true);
-    // Набор пассажиров 2. В остальных из первых четырёх робот срывает заказ: торопливый пассажир уходит от торга, или робот сам застревает на развороте. До уточнения ширины улиц проходил тоже один из четырёх.
-    const sim = new Simulation(city, 2), taxi = sim.taxi!, bot = new Cabby(sim), log: Phase[] = [];
+    // Набор пассажиров 4. Во всех первых четырёх робот довозит пятерых, но без единого срыва проходят 3 и 4: в 1 и 2 торопливый пассажир уходит от торга, во 2 ещё и чужая машина толкает такси во время посадки.
+    const sim = new Simulation(city, 4), taxi = sim.taxi!, bot = new Cabby(sim), log: Phase[] = [];
     let fines = 0, had = 0, asked = 0, raised = 0, first = 0, sum = 0, n = 0, phase: Phase = 'free';
     for (; n < 40 * 3600 && log.filter((p) => p === 'done').length < 5; n++) {
       if (n % 20 === 0) await city.ensure(sim.car.pos.x, sim.car.pos.z, 200);

@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { snowed, snowOn } from './seasons';
-import { vec4, abs, attribute, float, floor, modelWorldMatrix, fract, frontFacing, fwidth, hash, length, max, mix, normalize, positionLocal, positionWorld, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3 } from 'three/tsl';
+import { vec4, abs, attribute, float, floor, modelWorldMatrix, fract, frontFacing, fwidth, hash, length, max, mix, normalize, positionLocal, positionWorld, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3, min, sin } from 'three/tsl';
 import type { City } from '../world/city';
 import type { CabinPose, Cableway } from '../world/cableway';
 import type { CableRide } from '../sim/cable';
@@ -35,11 +35,12 @@ export class LandmarksView {
   constructor(city: City, noise: THREE.Texture, fair: Fairground | null = null) {
     this.city = city;
     const { list, ways } = city.landmarks!, mat = material(noise);
+    const made = new Map<string, THREE.Material>();
     for (const l of list) {
       const mesh = new THREE.Mesh(geometry(l.model), mat);
       mesh.position.set(l.model.x, l.base, l.model.z); mesh.castShadow = mesh.receiveShadow = true; mesh.layers.enable(STATIC_LAYER);
       this.add(mesh, l.far);
-      for (const s of l.model.signs) this.add(board(s, l.base), 700);
+      for (const s of l.model.signs) this.add(board(s, l.base, made), 600);
     }
     if (fair) { this.park = new ParkView(fair, geometry, mat); this.group.add(this.park.group); }
     const box = geometry(cabin());
@@ -76,7 +77,15 @@ function cabin(): Modeller {
 }
 
 /** Надпись на доме или над входом: рисуется на холсте один раз. */
-function board(s: Sign, base: number): THREE.Mesh {
+function board(s: Sign, base: number, made: Map<string, THREE.Material>): THREE.Mesh {
+  // Одинаковые вывески рисуются один раз.
+  const key = `${s.text}|${s.w}|${s.h}|${s.ink}|${s.back}`, mat = made.get(key) ?? paper(s);
+  made.set(key, mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat);
+  mesh.position.set(s.x, base + s.y, s.z); mesh.rotation.y = s.yaw; mesh.castShadow = true;
+  return mesh;
+}
+function paper(s: Sign): THREE.Material {
   const k = Math.min(64, 1024 / s.w), canvas = document.createElement('canvas');
   canvas.width = Math.round(s.w * k); canvas.height = Math.round(s.h * k);
   const g = canvas.getContext('2d')!;
@@ -92,9 +101,7 @@ function board(s: Sign, base: number): THREE.Mesh {
   // Сзади у щита просто крашеный лист, а не буквы наизнанку.
   if (s.back) { const plain = new THREE.Color(s.back), face = frontFacing.select(t.rgb, vec3(plain.r, plain.g, plain.b)); mat.colorNode = face; }
   mat.emissiveNode = (s.back ? mat.colorNode as typeof t.rgb : t.rgb).mul(U.night.mul(0.55).add(0.02));
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat);
-  mesh.position.set(s.x, base + s.y, s.z); mesh.rotation.y = s.yaw; mesh.castShadow = true;
-  return mesh;
+  return mat;
 }
 
 function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
@@ -110,8 +117,8 @@ function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
   // Окно с рамой: прямое, во всю клетку и арочное.
   const flat = band(q.x, 0.18, 0.82, px.x).mul(band(q.y, 0.24, 0.84, px.y)), sheet = band(q.x, 0.04, 0.96, px.x).mul(band(q.y, 0.06, 0.96, px.y));
   const ax = q.x.sub(0.5), ay = q.y, vault = (r: number): F => { const box = band(ax, -r, r, px.x).mul(band(ay, 0.2 - (r - 0.22) * 0.6, 0.6, px.y)), cap = smoothstep(px.x, px.x.negate(), length(vec2(ax, ay.sub(0.6).mul(0.62))).sub(r)).mul(step(0.6, ay)); return max(box, cap); };
-  const pane = mix(mix(flat, sheet, is(FINISH.glass)), vault(0.2), is(FINISH.arches)), hasPane = is(FINISH.windows, FINISH.glass, FINISH.arches);
-  const share = mix(mix(float(0.41), float(0.84), is(FINISH.glass)), float(0.2), is(FINISH.arches)), glass = mix(share, pane, sharp).mul(hasPane);
+  const pane = mix(mix(flat, sheet, is(FINISH.glass, FINISH.shop)), vault(0.2), is(FINISH.arches)), hasPane = is(FINISH.windows, FINISH.glass, FINISH.arches, FINISH.shop), shop = is(FINISH.shop);
+  const share = mix(mix(float(0.41), float(0.84), is(FINISH.glass, FINISH.shop)), float(0.2), is(FINISH.arches)), glass = mix(share, pane, sharp).mul(hasPane);
   const trim = is(FINISH.arches).mul(vault(0.29)).mul(sharp), sill = is(FINISH.windows).mul(band(q.y, 0.02, 0.1, px.y)).mul(sharp);
   let c: V3 = base.mul(mix(grime, float(1), is(FINISH.gold, FINISH.ice)));
   c = mix(c, vec3(0.82, 0.81, 0.77), trim); c = c.mul(sill.mul(0.3).oneMinus());
@@ -124,7 +131,16 @@ function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
   c = mix(c, mix(mix(ice, vec3(0.6, 0.06, 0.05), mark(32.4).add(mark(24.6)).clamp(0, 1).mul(0.8)), vec3(0.05, 0.14, 0.5), mark(28.5).mul(0.8)), is(FINISH.ice));
   c = c.mul(is(FINISH.seats).mul(band(q.x, 0.08, 0.92, px.x).mul(0.62).add(0.38).sub(1)).mul(sharp).add(1));
   c = c.mul(is(FINISH.steps).mul(step(0.62, q.y).mul(-0.45)).mul(smoothstep(0.7, 0.3, px.y)).add(1));
-  const dark = vec3(0.022, 0.028, 0.034);
+  // Кассеты: швы между листами и чуть разный тон каждого.
+  const panel = is(FINISH.panels), joint = max(smoothstep(float(0.02).add(px.x), 0.012, min(q.x, q.x.oneMinus())), smoothstep(float(0.03).add(px.y), 0.018, min(q.y, q.y.oneMinus()))).mul(sharp);
+  c = c.mul(panel.mul(seed.mul(0.1).sub(0.05).sub(joint.mul(0.5))).add(1));
+  // Газон стадиона: полосы от косилки. Экран: медленные цветные волны из светящихся точек.
+  const lawn = is(FINISH.lawn), screen = is(FINISH.screen);
+  c = c.mul(lawn.mul(step(0.5, fract(t.y.div(11))).mul(0.24).sub(0.12)).add(1));
+  const wave = sin(t.x.mul(5).add(U.time.mul(0.5))).mul(sin(t.y.mul(4).sub(U.time.mul(0.33)))).mul(0.5).add(0.5), wash = sin(t.x.add(t.y).mul(7).sub(U.time.mul(0.8))).mul(0.5).add(0.5);
+  const show = mix(mix(vec3(0.02, 0.1, 0.5), vec3(0.9, 0.16, 0.3), wave), vec3(1, 0.7, 0.12), wash.mul(wave)) as unknown as V3;
+  c = mix(c, vec3(0.02, 0.02, 0.025), screen);
+  const dark = mix(vec3(0.022, 0.028, 0.034), mix(vec3(0.2, 0.16, 0.12), vec3(0.09, 0.1, 0.12), fract(seed.mul(7))).mul(smoothstep(0.95, 0.15, q.y).mul(0.7).add(0.4)), shop) as unknown as V3;
   c = mix(c, dark, glass);
   c = snowed(c, snowOn(noise, n.y as unknown as F, is(FINISH.ice).add(is(FINISH.gold)).clamp(0, 1).oneMinus().mul(0.92)));
   mat.colorNode = c;
@@ -134,8 +150,10 @@ function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
   mat.normalNode = transformNormalToView(n);
   const open = openSky(float(0), n), gaze = view.negate(), bent = gaze.sub(n.mul(n.dot(gaze).mul(2))) as unknown as V3, mirror = around(noise, normalize(bent) as unknown as V3).mul(fresnel(n, view, 0.05)).mul(glass.mul(0.9));
   // Вечером горят окна: в башнях и гостинице — вразнобой.
-  const lit = step(seed, mix(float(0.42), float(0.75), is(FINISH.glass))).mul(U.night), warm = mix(vec3(1, 0.62, 0.28), vec3(0.8, 0.86, 1), step(0.8, fract(seed.mul(17))));
-  mat.aoNode = open; mat.emissiveNode = bounce(c, open).add(lampLight(c)).add(mirror).add(warm.mul(lit).mul(glass).mul(0.5)).add(gold.mul(U.night).mul(vec3(0.5, 0.3, 0.08)).mul(0.5)).add(base.mul(is(FINISH.steel, FINISH.arches, FINISH.scales)).mul(U.night).mul(0.05))
+  // За большими стёклами зал: наверху светильники, к полу темнее, секции разной яркости.
+  const room = smoothstep(0.05, 1, q.y).mul(0.17).add(smoothstep(0.03, 0.01, abs(q.y.sub(0.86))).mul(smoothstep(0.38, 0.3, abs(q.x.sub(0.5)))).mul(0.5)).add(0.05).mul(fract(seed.mul(29)).mul(0.75).add(0.4));
+  const lit = step(seed, mix(mix(float(0.42), float(0.75), is(FINISH.glass)), float(1), shop)).mul(max(U.night, shop.mul(0.07))), warm = mix(vec3(1, 0.62, 0.28), vec3(0.8, 0.86, 1), step(0.8, fract(seed.mul(17))));
+  mat.aoNode = open; mat.emissiveNode = bounce(c, open).add(lampLight(c)).add(mirror).add(show.mul(screen).mul(U.night.mul(0.5).add(0.55))).add(warm.mul(lit).mul(glass).mul(mix(float(0.5), room, is(FINISH.glass, FINISH.shop)))).add(gold.mul(U.night).mul(vec3(0.5, 0.3, 0.08)).mul(0.5)).add(base.mul(is(FINISH.steel, FINISH.arches, FINISH.scales)).mul(U.night).mul(0.05))
     // Прожекторы снизу: у земли ярче, к верху слабее, горизонтальные крыши остаются тёмными.
     .add(c.mul(vec3(1, 0.77, 0.48)).mul(flood).mul(U.night).mul(positionLocal.y.div(-20).exp().mul(0.3).add(0.1)).mul(n.y.mul(0.7).clamp(0, 1).oneMinus()).mul(glass.oneMinus()));
   return mat;

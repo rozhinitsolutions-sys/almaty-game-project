@@ -1,6 +1,8 @@
 import { buildPark, type Park } from './kokTobe';
 import { abai, akimat, government, independence, LIFT, opera, palace } from './squares';
 import { Cableway, GONDOLA, SUMMIT } from './cableway';
+import { buildCivic } from './civic';
+import { buildMalls } from './malls';
 import { buildTowers } from './towers';
 import { FINISH as K, Modeller, type Rgb } from './modeller';
 
@@ -240,5 +242,5 @@ export interface LandmarkSet { list: Landmark[]; way: Cableway; /** Все ка�
 export function buildLandmarks(ground: (x: number, z: number) => number, rinkYaw = 0.68, rinkY?: number): LandmarkSet {
   const way = new Cableway(ground), ways = [way, new Cableway(ground, GONDOLA), new Cableway(ground, SUMMIT)], raise = (name: string, model: Modeller, far: number, up: number): Landmark => ({ name, model, far, base: ground(model.x, model.z) + up }), one = (name: string, model: Modeller, far: number, base = ground(model.x, model.z)): Landmark => ({ name, model, far, base });
   const park = buildPark(ground);
-  return { way, ways, park, list: [...park.parts.map((q) => one(q.name, q.model, q.far)), one('телебашня', tower(), 16000), one('гостиница «Казахстан»', hotel(), 6000), one('Вознесенский собор', cathedral(), 3000), one('ЦУМ', store(), 2500), one('акимат', akimat(), 4000), raise('Дворец Республики', palace(), 3000, LIFT.palace), raise('театр оперы и балета', opera(), 2500, LIFT.opera), raise('Дом правительства', government(), 3000, LIFT.government), raise('монумент Независимости', independence(ground), 2500, LIFT.step), one('памятник Абаю', abai(), 1500), one('каток Медеу', rink(rinkYaw), 3500, rinkY), one('лестница на плотину', stairs(ground), 2000), one('смотровая', view(ground), 2500), one('автосалон', shop(), 900), ...buildTowers(ground).map((t) => one(t.name, t.model, t.far)), ...ways.flatMap((w) => cable(w, ground))] };
+  return { way, ways, park, list: [...park.parts.map((q) => one(q.name, q.model, q.far)), one('телебашня', tower(), 16000), one('гостиница «Казахстан»', hotel(), 6000), one('Вознесенский собор', cathedral(), 3000), one('ЦУМ', store(), 2500), one('акимат', akimat(), 4000), raise('Дворец Республики', palace(), 3000, LIFT.palace), raise('театр оперы и балета', opera(), 2500, LIFT.opera), raise('Дом правительства', government(), 3000, LIFT.government), raise('монумент Независимости', independence(ground), 2500, LIFT.step), one('памятник Абаю', abai(), 1500), one('каток Медеу', rink(rinkYaw), 3500, rinkY), one('лестница на плотину', stairs(ground), 2000), one('смотровая', view(ground), 2500), one('автосалон', shop(), 900), ...[...buildTowers(ground), ...buildMalls(ground), ...buildCivic(ground)].map((t) => one(t.name, t.model, t.far)), ...ways.flatMap((w) => cable(w, ground))] };
 }

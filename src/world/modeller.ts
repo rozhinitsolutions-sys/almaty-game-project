@@ -1,7 +1,7 @@
 import earcut from 'earcut';
 
 /** Чем покрыта поверхность узнаваемого здания. Рисует src/render/landmarks.ts. */
-export const FINISH = { plain: 0, windows: 1, gold: 2, glass: 3, ice: 4, scales: 5, steel: 6, seats: 7, arches: 8, steps: 9 } as const;
+export const FINISH = { plain: 0, windows: 1, gold: 2, glass: 3, ice: 4, scales: 5, steel: 6, seats: 7, arches: 8, steps: 9, panels: 10, shop: 11, screen: 12, lawn: 13 } as const;
 export type Rgb = readonly [number, number, number];
 export interface Solid { box: boolean; x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number; /** Наклон: дальний по ходу yaw край ниже, рад. */ pitch: number }
 export interface Sign { text: string; x: number; y: number; z: number; w: number; h: number; yaw: number; ink: string; back: string }

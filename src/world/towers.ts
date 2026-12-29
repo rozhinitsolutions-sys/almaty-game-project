@@ -9,30 +9,38 @@ import { ATRIUM, ESENTAI, FARABI_EAST, NURLY, OFFICES, PLAZA, SAMAL, TENIZ } fro
 type P2 = readonly [number, number];
 type Ring = readonly P2[];
 type Ground = (x: number, z: number) => number;
-const WHITE: Rgb = [0.86, 0.87, 0.87], STONE: Rgb = [0.74, 0.7, 0.63], STEEL: Rgb = [0.6, 0.63, 0.66], ROOF: Rgb = [0.5, 0.51, 0.52];
+export const WHITE: Rgb = [0.86, 0.87, 0.87], STONE: Rgb = [0.74, 0.7, 0.63], STEEL: Rgb = [0.6, 0.63, 0.66], ROOF: Rgb = [0.5, 0.51, 0.52];
 const BLUE: Rgb = [0.3, 0.42, 0.54], TEAL: Rgb = [0.34, 0.46, 0.5], SILVER: Rgb = [0.55, 0.6, 0.64];
 
-const middle = (r: Ring): P2 => { let u = 0, v = 0; for (const p of r) { u += p[0] / r.length; v += p[1] / r.length; } return [u, v]; };
+export const middle = (r: Ring): P2 => { let u = 0, v = 0; for (const p of r) { u += p[0] / r.length; v += p[1] / r.length; } return [u, v]; };
 
 /** Тела: прямоугольник одним блоком, сложный контур полосами по 5 м. */
-function fill(m: Modeller, r: Ring, y0: number, y1: number): void {
-  if (r.length === 4) {
+export function fill(m: Modeller, r: Ring, y0: number, y1: number): void {
+  if (r.length === 4 && Math.abs(Math.hypot(r[2]![0] - r[0]![0], r[2]![1] - r[0]![1]) - Math.hypot(r[3]![0] - r[1]![0], r[3]![1] - r[1]![1])) < 0.6) {
     const [a, b, c] = r as readonly [P2, P2, P2, P2], w = Math.hypot(b[0] - a[0], b[1] - a[1]), d = Math.hypot(c[0] - b[0], c[1] - b[1]), [u, v] = middle(r);
     m.block(u, v, d, w, y0, y1, Math.atan2(b[0] - a[0], b[1] - a[1]));
     return;
   }
-  const vs = r.map((p) => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), n = Math.ceil((hi - lo) / 5), s = (hi - lo) / n;
+  const vs = r.map((p) => p[1]), lo = Math.min(...vs), hi = Math.max(...vs), n = Math.ceil((hi - lo) / 5), s = (hi - lo) / n, cuts = (v: number): number[] => { const o: number[] = []; r.forEach((p, i) => { const q = r[(i + 1) % r.length]!; if (p[1] > v !== q[1] > v) o.push(p[0] + ((q[0] - p[0]) * (v - p[1])) / (q[1] - p[1])); }); return o.sort((a, b) => a - b); };
+  // Полосы лежат внутри контура целиком, косые стены закрывают тонкие тела вдоль сторон.
   for (let k = 0; k < n; k++) {
-    const v = lo + (k + 0.5) * s, cut: number[] = [];
-    r.forEach((p, i) => { const q = r[(i + 1) % r.length]!; if (p[1] > v !== q[1] > v) cut.push(p[0] + ((q[0] - p[0]) * (v - p[1])) / (q[1] - p[1])); });
-    cut.sort((a, b) => a - b);
-    for (let i = 0; i + 1 < cut.length; i += 2) if (cut[i + 1]! - cut[i]! > 0.5) m.block((cut[i]! + cut[i + 1]!) / 2, v, cut[i + 1]! - cut[i]!, s, y0, y1);
+    const mid = cuts(lo + (k + 0.5) * s), a = cuts(lo + (k + 0.02) * s), b = cuts(lo + (k + 0.98) * s), same = a.length === mid.length && b.length === mid.length;
+    for (let i = 0; i + 1 < mid.length; i += 2) {
+      const u0 = same ? Math.max(a[i]!, b[i]!, mid[i]!) : mid[i]! + 2, u1 = same ? Math.min(a[i + 1]!, b[i + 1]!, mid[i + 1]!) : mid[i + 1]! - 2;
+      if (u1 - u0 > 0.5) m.block((u0 + u1) / 2, lo + (k + 0.5) * s, u1 - u0, s, y0, y1);
+    }
   }
+  let turn = 0;
+  r.forEach((p, i) => { const q = r[(i + 1) % r.length]!; turn += p[0] * q[1] - q[0] * p[1]; });
+  r.forEach((p, i) => {
+    const q = r[(i + 1) % r.length]!, du = q[0] - p[0], dv = q[1] - p[1], l = Math.hypot(du, dv), o = (turn > 0 ? 0.3 : -0.3) / (l || 1);
+    if (l > 0.6 && (Math.abs(du) > 0.05 && Math.abs(dv) > 0.05)) m.block((p[0] + q[0]) / 2 - dv * o, (p[1] + q[1]) / 2 + du * o, 0.6, l, y0, y1, Math.atan2(du, dv));
+  });
 }
-const prism = (m: Modeller, r: Ring, y0: number, y1: number, col: Rgb, kind: number = K.plain, bay = 1.5, storey = 3.6, top: Rgb | null = ROOF): void => m.prism(r as P2[], y0, y1, col, kind, bay, storey, top);
+export const prism = (m: Modeller, r: Ring, y0: number, y1: number, col: Rgb, kind: number = K.plain, bay = 1.5, storey = 3.6, top: Rgb | null = ROOF): void => m.prism(r as P2[], y0, y1, col, kind, bay, storey, top);
 
 /** Скошенная верхушка: стеклянный клин, выше всего на южной, горной стороне. */
-function wedge(m: Modeller, r: Ring, y: number, rise: number, du: number, dv: number, glass: Rgb): void {
+export function wedge(m: Modeller, r: Ring, y: number, rise: number, du: number, dv: number, glass: Rgb): void {
   const t = r.map((p) => p[0] * du + p[1] * dv), lo = Math.min(...t), k = rise / (Math.max(...t) - lo), h = t.map((q) => y + 0.6 + (q - lo) * k);
   let area = 0;
   r.forEach((p, i) => { const q = r[(i + 1) % r.length]!; area += p[0] * q[1] - q[0] * p[1]; });
@@ -44,7 +52,7 @@ function wedge(m: Modeller, r: Ring, y: number, rise: number, du: number, dv: nu
 
 interface Look { glass: Rgb; frame: Rgb; storey?: number; bay?: number; rib?: number; slope?: number; along?: P2 }
 /** Башня: каменный низ в два этажа, стеклянный ствол в светлых рёбрах, пояса и верх. */
-function tower(m: Modeller, r: Ring, base: number, floors: number, look: Look): void {
+export function tower(m: Modeller, r: Ring, base: number, floors: number, look: Look): void {
   const s = look.storey ?? 3.3, h = base + 1.2 + floors * s, low = base + 8.4;
   prism(m, r, base - 6, base + 0.8, STONE, K.plain, 3, 3, null); prism(m, r, base + 0.8, low, STONE, K.glass, 2.8, 3.8, null);
   prism(m, r, low, h, look.glass, K.glass, look.bay ?? 1.5, s);
@@ -58,7 +66,7 @@ function tower(m: Modeller, r: Ring, base: number, floors: number, look: Look): 
 }
 
 /** Одна сетка на группу: контуры в мире переводятся к её середине, высоты к земле под ней. */
-class Group {
+export class Group {
   readonly m: Modeller;
   private readonly y: number;
   private readonly ground: Ground;

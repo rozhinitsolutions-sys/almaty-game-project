@@ -4,9 +4,9 @@ type P2 = readonly [number, number];
 const WHITE: Rgb = [0.93, 0.93, 0.91], GOLD: Rgb = [0.95, 0.72, 0.3], BRONZE: Rgb = [0.4, 0.32, 0.22], GRANITE: Rgb = [0.5, 0.36, 0.33], GREY: Rgb = [0.62, 0.62, 0.61], DARK: Rgb = [0.3, 0.31, 0.33];
 
 /** Наружу от контура: +1 или −1 к правой нормали стороны. */
-const outward = (ring: readonly P2[]): number => { let a = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]!; a += p[0] * q[1] - q[0] * p[1]; }); return a > 0 ? 1 : -1; };
+export const outward = (ring: readonly P2[]): number => { let a = 0; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]!; a += p[0] * q[1] - q[0] * p[1]; }); return a > 0 ? 1 : -1; };
 /** Обходит стороны контура длиннее least: начало, направление, наружная нормаль, длина. */
-function sides(ring: readonly P2[], least: number, f: (u: number, v: number, du: number, dv: number, nu: number, nv: number, l: number) => void): void {
+export function sides(ring: readonly P2[], least: number, f: (u: number, v: number, du: number, dv: number, nu: number, nv: number, l: number) => void): void {
   const o = outward(ring);
   ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l < least) return; const du = (q[0] - p[0]) / l, dv = (q[1] - p[1]) / l; f(p[0], p[1], du, dv, dv * o, -du * o, l); });
 }
@@ -25,14 +25,14 @@ export function ribs(m: Modeller, ring: readonly P2[], step: number, w: number, 
   });
 }
 /** Усечённая пирамида: стены от прямоугольника внизу к прямоугольнику вверху. */
-function taper(m: Modeller, u: number, v: number, w0: number, d0: number, y0: number, w1: number, d1: number, y1: number, col: Rgb, kind: number = K.plain, bay = 3): void {
+export function taper(m: Modeller, u: number, v: number, w0: number, d0: number, y0: number, w1: number, d1: number, y1: number, col: Rgb, kind: number = K.plain, bay = 3): void {
   const a = Modeller.rect(u, v, w0, d0), b = Modeller.rect(u, v, w1, d1);
   for (let i = 0; i < 4; i++) { const p = a[i]!, q = a[(i + 1) % 4]!, r = b[(i + 1) % 4]!, s = b[i]!, n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / bay)); m.quad([q[0], y0, q[1]], [p[0], y0, p[1]], [s[0], y1, s[1]], [r[0], y1, r[1]], col, kind, 0, 0, n, 1); }
 }
 /** Вальмовая крыша: скаты со всех сторон к коньку. */
 const hip = (m: Modeller, u: number, v: number, w: number, d: number, y: number, rise: number, col: Rgb): void => { const k = Math.min(w, d) * 0.92; taper(m, u, v, w, d, y, w - k, d - k, y + rise, col, K.steel); m.box(u, v, w - k, d - k, y + rise - 0.1, y + rise, col, K.steel, 3, 3, col, false); };
 /** Колонна с базой и капителью. */
-function column(m: Modeller, u: number, v: number, r: number, y0: number, y1: number, col: Rgb, seg = 14): void {
+export function column(m: Modeller, u: number, v: number, r: number, y0: number, y1: number, col: Rgb, seg = 14): void {
   const h = y1 - y0;
   m.box(u, v, r * 2.7, r * 2.7, y0, y0 + r * 0.6, col, K.plain, 3, 3, col, false);
   m.lathe(u, v, [[r * 1.2, y0 + r * 0.6], [r * 1.2, y0 + r], [r, y0 + r * 1.3], [r * 0.99, y0 + h * 0.35], [r * 0.84, y1 - r * 1.7], [r * 0.95, y1 - r * 1.5], [r * 1.25, y1 - r * 0.7]], col, K.plain, seg);
@@ -48,7 +48,7 @@ function flight(m: Modeller, u: number, v0: number, width: number, y: number, di
   if (along === 'v') m.block(u, mid, width, Math.hypot(l, rise), mean - 0.55, mean - 0.05, turn, slope); else m.block(mid, u, width, Math.hypot(l, rise), mean - 0.55, mean - 0.05, turn, slope);
 }
 /** Стоящий человек в длинной одежде: h — рост, face — куда смотрит (в своих осях). */
-function figure(m: Modeller, u: number, v: number, y: number, h: number, face: number, col: Rgb, book = false): void {
+export function figure(m: Modeller, u: number, v: number, y: number, h: number, face: number, col: Rgb, book = false): void {
   const body: P2[] = [[0.17, 0], [0.185, 0.08], [0.15, 0.36], [0.14, 0.56], [0.175, 0.72], [0.17, 0.79], [0.07, 0.835], [0.06, 0.86], [0.078, 0.9], [0.075, 0.95], [0.045, 0.99], [0, 1]].map(([r, t]) => [r! * h, y + t! * h] as const);
   m.lathe(u, v, body, col, K.steel, 14);
   const s = Math.sin(face), c = Math.cos(face), P = (side: number, up: number, fwd: number) => [u + (side * c + fwd * s) * h, y + up * h, v + (-side * s + fwd * c) * h] as const, t = h * 0.075;
@@ -59,7 +59,7 @@ function figure(m: Modeller, u: number, v: number, y: number, h: number, face: n
   if (book) m.beam(P(0.03, 0.51, 0.2), P(0.17, 0.51, 0.2), h * 0.07, col);
 }
 /** Круглый щит на стене: лицом по нормали (nu, nv). */
-function disc(m: Modeller, u: number, y: number, v: number, r: number, nu: number, nv: number, col: Rgb, kind: number = K.gold): void {
+export function disc(m: Modeller, u: number, y: number, v: number, r: number, nu: number, nv: number, col: Rgb, kind: number = K.gold): void {
   const N = 20, P = (a: number, k: number) => [u + nv * Math.cos(a) * r * k, y + Math.sin(a) * r * k, v - nu * Math.cos(a) * r * k] as const;
   for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2; m.quad(P(a, 0), P(a, 1), P(b, 1), P(b, 0), col, kind); }
 }

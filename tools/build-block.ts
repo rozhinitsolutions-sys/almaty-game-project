@@ -16,7 +16,7 @@ import { draft, finish, footing, splitParts, tidy, type House } from './houses.t
 import { DETAIL } from './map-config.ts';
 import { park, wideLines } from './parking.ts';
 import { bedOf, channels, lakes } from './water.ts';
-import { CORE, lineOf, load, loadHeights, loadStreets, metres, pointOf, polysOf, WORLD, type Street, ownGround } from './map-source.ts';
+import { CORE, lineOf, load, loadHeights, loadStreets, metres, pointOf, polysOf, WORLD, type Path2, type Street, ownGround, clearings } from './map-source.ts';
 
 const quiet = () => {};
 const { at: H } = loadHeights(quiet);
@@ -65,7 +65,7 @@ export interface BlockResult {
 const FENCES = /^(fence|wall|retaining_wall|city_wall|guard_rail)$/;
 /** Растительность: в слое суши есть ещё скалы, песок и сам материк. */
 const GREEN = /wood|forest|grass|scrub|shrub|heath|tree_row|wetland/;
-const landmarks = ownGround('building');
+const landmarks = ownGround('building'), clear = new Region(clearings());
 const CQ = CELL * QUANT, TQ = TILE * QUANT;
 
 function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult {
@@ -234,11 +234,11 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
   const treeGrid = new Map<number, Pt[]>();
   const tree = (x: number, z: number, kind: number, spacing = 2.6, size = 1): void => {
     if (kind < 0) return;
-    if (!inside(x, z) || lakeRegion.inside(x, z)) return;
+    if (!inside(x, z) || lakeRegion.inside(x, z) || clear.inside(x, z)) return;
     let p = settle(x, z, 0.55, 0.35, 1.1);
     // Между бордюром и арыком не поместилось: сажаем за арыком.
     for (const far of [2.3, 3.2]) if (p && (wetRegion.inside(p[0], p[1]) || wetRegion.nearest(p[0], p[1], 0.15))) p = settle(p[0], p[1], far, 0.35, 1.1);
-    if (p && wetRegion.inside(p[0], p[1])) p = null;
+    if (p && (wetRegion.inside(p[0], p[1]) || clear.inside(p[0], p[1]))) p = null;
     if (!p) { count('деревья: нет места'); return; }
     const k = (v: number) => Math.floor(v / 5), key = (a: number, b: number) => (a + 4096) * 8192 + b + 4096;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of treeGrid.get(key(k(p[0]) + a, k(p[1]) + b)) ?? []) if (Math.hypot(q[0] - p[0], q[1] - p[1]) < spacing) return;
@@ -315,15 +315,24 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
     const yaw = Math.atan2(-p.tz * side, p.tx * side);
     add(INST.lamp, x, z, yaw); lamps.push(x, z, yaw);
   }
+  // Набережная Большой Алматинки: дорожки вдоль русла становятся прогулочными, между ними и водой ряд деревьев.
+  const bank = water.filter((r) => r.t === 'LineString' && /Большая Алматинка/.test(r.name ?? '')).map(lineOf);
+  const toBank = (x: number, z: number): number => { let b = Infinity; for (const l of bank) for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1]!, dx = l[i]![0] - ax, dz = l[i]![1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); b = Math.min(b, Math.hypot(ax + dx * t - x, az + dz * t - z)); } return b; };
+  const beside = (w: Path2): boolean => { if (!bank.length || /sidewalk|crosswalk/.test(w.sub ?? '') || w.cls === 'steps') return false; const len = lineLength(w.line); return len > 25 && [0.1, 0.35, 0.65, 0.9].every((t) => { const p = along(w.line, len * t), d = toBank(p.x, p.z); return d > 4 && d < 26; }); };
+  const embankment = new Set(paths.filter(beside));
+  for (const w of embankment) for (let len = lineLength(w.line), d = 4, i = 0; d < len - 3; d += 9, i++) {
+    const p = along(w.line, d), side = i % 2 ? 1 : -1, o = side * (w.width / 2 + 1.9), x = p.x + p.tz * o, z = p.z - p.tx * o;
+    if (!roadRegion.inside(x, z) && !pavingRegion.inside(x, z)) tree(x, z, i % 5 === 0 ? TREE.birch : i % 3 ? TREE.elm : TREE.poplar, 6, 0.85);
+  }
   // Прогулочная дорожка у воды: фонари, скамейки и урны вдоль неё.
-  for (const w of paths) if (w.stroll) for (let len = lineLength(w.line), d = 9, i = 0; d < len - 3; d += 15, i++) {
+  for (const w of paths) if (w.stroll || embankment.has(w)) for (let len = lineLength(w.line), d = 9, i = 0; d < len - 3; d += 15, i++) {
     const p = along(w.line, d), side = i % 2 ? 1 : -1, o = side * (w.width / 2 + 0.55), x = p.x + p.tz * o, z = p.z - p.tx * o, yaw = Math.atan2(-p.tz * side, p.tx * side);
     if (!inside(x, z) || roadRegion.inside(x, z) || homeRegion.inside(x, z) || wetRegion.inside(x, z) || pavingRegion.inside(x, z) || lakeRegion.inside(x, z)) continue;
     if (i % 2) { add(INST.lamp, x, z, yaw); lamps.push(x, z, yaw); } else { add(INST.bench, x, z, yaw); if (i % 4 === 0) add(INST.bin, x + p.tx * 1.5, z + p.tz * 1.5, yaw); }
     count('предметы у воды');
   }
   const driveRegion = new Region(grow(union(drive, cut), 0.45));
-  for (const c of parked.cars) if (inside(c.x, c.z)) { add(INST.car, c.x, c.z, c.yaw); count('припарковано'); }
+  for (const c of parked.cars) if (inside(c.x, c.z) && !clear.inside(c.x, c.z)) { add(INST.car, c.x, c.z, c.yaw); count('припарковано'); }
   const POINTS: Record<string, [number, number]> = { bench: [INST.bench, 0.5], waste_basket: [INST.bin, 0.4], bus_stop: [INST.busstop, 1.2], bollard: [INST.bollard, 0] };
   for (const r of infra) {
     const def = POINTS[r.class ?? ''];
@@ -359,6 +368,28 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
     const n = Math.max(1, Math.round(len / 2.5));
     for (let k = 0; k < n; k++) fences.push([ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, ax + ((bx - ax) * (k + 1)) / n, az + ((bz - az) * (k + 1)) / n, FENCE.rail]);
     count('перила');
+  }
+  // Перила вдоль русла Большой Алматинки: по кромке, кроме мостов и проездов.
+  if (bank.length) { const channel = new Region(river); for (const p of river) for (let i = 0; i < p.length; i++) {
+    const [a, b] = [p[i]!, p[(i + 1) % p.length]!], ax = a.X / QUANT, az = a.Y / QUANT, dx = b.X / QUANT - ax, dz = b.Y / QUANT - az, len = Math.hypot(dx, dz), n = Math.max(1, Math.round(len / 2.5));
+    if (len < 0.6 || bridgeRegion.nearest(ax + dx / 2, az + dz / 2, 0.12)) continue;
+    const s = channel.inside(ax + dx / 2 + (dz / len) * 0.3, az + dz / 2 - (dx / len) * 0.3) ? -1 : 1, ox = (dz / len) * 0.4 * s, oz = (-dx / len) * 0.4 * s;
+    for (let k = 0; k < n; k++) {
+      const q = (t: number): Pt => [ax + (dx * t) / n + ox, az + (dz * t) / n + oz], u = q(k), v = q(k + 1), m = q(k + 0.5);
+      if (!inside(m[0], m[1]) || toBank(m[0], m[1]) > 14 || [u, v, m].some((e) => channel.inside(e[0], e[1]) || roadRegion.inside(e[0], e[1]) || homeRegion.inside(e[0], e[1]) || pavingRegion.inside(e[0], e[1]))) continue;
+      fences.push([...u, ...v, FENCE.rail]); count('перила у русла');
+    }
+  } }
+  // Отбойник на Аль-Фараби: со стороны встречной половины.
+  for (const s of mains) {
+    if (!FAST.test(s.name ?? '') || !s.oneway || s.rank > 1) continue;
+    const len = lineLength(s.line), n = Math.floor(len / 2.5);
+    for (let i = 0; i < n; i++) {
+      const q = (d: number, o: number): Pt => { const p = along(s.line, d); return [p.x + p.tz * o, p.z - p.tx * o]; }, o = s.width / 2 + 1, a = q(i * 2.5, o), b = q((i + 1) * 2.5, o), m = q((i + 0.5) * 2.5, o), far = toStreet(...q((i + 0.5) * 2.5, o + 5), 26);
+      if (!far || far.street === s || !inside(m[0], m[1]) || !mains.some((t) => t !== s && t.oneway && FAST.test(t.name ?? '') && touches(t.box, { x0: m[0], z0: m[1], x1: m[0], z1: m[1] }, 32))) continue;
+      if ([a, b, m].some((e) => fenceClear.inside(e[0], e[1]) || homeRegion.inside(e[0], e[1]) || wetRegion.inside(e[0], e[1]) || pavingRegion.inside(e[0], e[1]))) continue;
+      fences.push([...a, ...b, FENCE.rail]); count('отбойник');
+    }
   }
   // Граница района: строительный забор по всему периметру. На улицах вместо него бетонные блоки.
   const rim = { x0: CORE.x0 + 7, z0: CORE.z0 + 7, x1: CORE.x1 - 7, z1: CORE.z1 - 7 };
