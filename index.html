@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Алматы: открытый мир</title>
+<meta property="og:title" content="Алматы: открытый мир">
+<meta property="og:description" content="Такси, горы и полёты над настоящим Алматы. Играйте прямо в браузере.">
+<meta property="og:type" content="website">
+<meta name="claude:search" content="3D-игра в браузере: такси на старом красном седане и полёты на лёгком самолёте над Алматы, на карте OpenStreetMap. Заказы и торг с пассажирами, оплата в тенге, взлёт из аэропорта, прыжок с парашютом, смог над городом, снежные горы, улицы и дворы от Арбата до Аль-Фараби. Управление с клавиатуры или геймпада. Taxi driving and flying game, Almaty, open world prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d2a35">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d2a35'/%3E%3Cpath d='M3 24 12 10l5 7 4-5 8 12z' fill='%23fbf7ee'/%3E%3Ccircle cx='24' cy='8' r='3' fill='%23ffc65c'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="view"></div>
+
+<div id="dash" aria-hidden="true">
+  <p id="radio"></p>
+  <p id="place"><span id="street"></span> <span id="time"></span></p>
+  <p id="warn" role="status"></p>
+  <div class="line"><span id="speed">0</span><span class="unit">км/ч</span><span id="gear">N</span></div>
+  <div class="line air"><span id="alt">0</span><span class="unit">м</span><span id="climb"></span></div>
+  <div class="track"><div id="rpm"></div></div>
+  <div id="nitro" hidden><i></i></div>
+  <p class="plane-only" id="lever"></p><p class="plane-only" id="parts"></p>
+</div>
+
+<section id="taxi" hidden aria-label="Такси">
+  <p id="purse"><b id="money">0 ₸</b><span id="gain"></span><span id="rating"></span></p>
+  <p id="fine" role="status" hidden></p>
+  <div id="phone" data-tab="orders">
+    <header><b>Баға</b><button type="button" id="ph-online" aria-pressed="true"></button></header>
+    <div id="ph-idle"><i></i><p id="ph-state"></p><p id="ph-day"></p></div>
+    <div id="job" hidden>
+      <div id="job-bar"><i></i></div>
+      <h2 id="job-title"></h2>
+      <canvas id="job-map" width="520" height="208" aria-hidden="true"></canvas>
+      <div id="job-client"><i id="job-face" aria-hidden="true"></i><p id="job-who"></p><p id="job-fame"></p></div>
+      <dl id="job-way"><div><dt id="job-a"></dt><dd id="job-from"></dd></div><div><dt id="job-b"></dt><dd id="job-to"></dd></div></dl>
+      <p id="job-price"><b></b><span></span></p>
+      <div id="mood"><span>Настроение</span><div><i></i></div></div>
+      <div id="job-raise" role="group" aria-label="Своя цена"><button type="button"></button><button type="button"></button><button type="button"></button></div>
+      <div id="job-keys">
+        <button type="button" id="job-yes"><kbd>1</kbd><span></span></button>
+        <button type="button" id="job-more"><kbd>2</kbd><span></span></button>
+        <button type="button" id="job-no"><kbd>3</kbd><span></span></button>
+      </div>
+      <div id="job-feed"></div>
+    </div>
+    <div id="ph-money"><p>За смену</p><b id="ph-sum"></b><p id="ph-sub"></p><ol id="ph-rides"></ol></div>
+    <div id="ph-me"><b id="ph-stars"></b><p>Ваша оценка</p><dl id="ph-facts"></dl><p id="ph-tip"></p></div>
+    <nav><button type="button" data-tab="orders">Заказы</button><button type="button" data-tab="money">Доход</button><button type="button" data-tab="me">Профиль</button></nav>
+  </div>
+</section>
+
+<div id="tags" aria-hidden="true"></div>
+<button type="button" id="party" hidden aria-label="Друзья в городе: сказать фразу"></button>
+<section id="talk" hidden aria-label="Сказать друзьям"></section>
+
+<section id="deal" hidden aria-label="Дело рядом">
+  <h2 id="deal-title"></h2>
+  <p id="deal-text"></p>
+  <p id="deal-price"></p>
+  <div class="keys-col">
+    <button type="button" id="deal-1"><kbd>1</kbd><span></span></button>
+    <button type="button" id="deal-2"><kbd>2</kbd><span></span></button>
+    <button type="button" id="deal-3"><kbd>3</kbd><span></span></button>
+  </div>
+</section>
+
+<div id="race" aria-hidden="true"><b id="race-time"></b><span id="race-gap"></span><span id="race-drift"></span><i id="race-bar"></i></div>
+<p id="combo" aria-hidden="true"></p>
+<p id="goal" role="status"></p>
+
+<div id="turn" aria-hidden="true"><svg viewBox="0 0 48 48"><path id="turn-arrow" d=""/></svg><p><b id="turn-far"></b><span id="turn-name"></span></p></div>
+<canvas id="map" hidden aria-label="Мини-карта"></canvas>
+<p id="speech" role="status"><b></b><span></span></p>
+
+<p id="prompt"><kbd>E</kbd> <span id="prompt-text">сесть в машину</span></p>
+
+<ul id="hints">
+  <li class="net"><kbd>C</kbd> фразы и гонка</li>
+  <li class="walk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> идти</li>
+  <li class="walk"><kbd>Shift</kbd> бег</li>
+  <li class="walk"><kbd>Пробел</kbd> прыжок</li>
+  <li class="walk"><kbd>R</kbd> подогнать машину</li>
+  <li class="drive"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> езда</li>
+  <li class="drive"><kbd>Пробел</kbd> ручник</li>
+  <li class="drive"><kbd>E</kbd> выйти</li>
+  <li class="drive extra"><kbd>R</kbd> на дорогу</li>
+  <li class="drive"><kbd>V</kbd> камера</li>
+  <li class="plane"><kbd>W</kbd><kbd>S</kbd> газ</li>
+  <li class="plane"><kbd>↓</kbd><kbd>↑</kbd> <span id="hint-pitch">нос вверх и вниз</span></li>
+  <li class="plane"><kbd>←</kbd><kbd>→</kbd> крен</li>
+  <li class="plane"><kbd>A</kbd><kbd>D</kbd> руль</li>
+  <li class="plane"><kbd>G</kbd> шасси</li>
+  <li class="plane"><kbd>F</kbd> закрылки</li>
+  <li class="plane"><kbd>Пробел</kbd> тормоз</li>
+  <li class="plane"><kbd>E</kbd> прыгнуть или выйти</li>
+  <li class="plane"><kbd>R</kbd> на полосу</li>
+  <li class="plane"><kbd>V</kbd> камера</li>
+  <li class="heli"><kbd>W</kbd><kbd>S</kbd> вверх и вниз</li>
+  <li class="heli"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> лететь</li>
+  <li class="heli"><kbd>A</kbd><kbd>D</kbd> повернуться</li>
+  <li class="heli"><kbd>Пробел</kbd> остановиться</li>
+  <li class="heli"><kbd>E</kbd> выйти или прыгнуть</li>
+  <li class="heli"><kbd>R</kbd> на площадку</li>
+  <li class="heli"><kbd>V</kbd> камера</li>
+  <li class="fall"><kbd>E</kbd> раскрыть парашют</li>
+  <li class="fall"><kbd>A</kbd><kbd>D</kbd> поворот</li>
+  <li class="fall"><kbd>W</kbd> быстрее</li>
+  <li class="fall"><kbd>S</kbd> тормозить перед землёй</li>
+  <li class="drive extra"><kbd>H</kbd> гудок</li>
+  <li class="drive extra"><kbd>L</kbd> фары</li>
+  <li class="drive extra"><kbd>N</kbd> радио</li>
+  <li class="drive extra"><kbd>P</kbd> телефон</li>
+  <li class="cabin"><kbd>E</kbd> ехать быстрее или спокойно</li>
+  <li class="cabin"><kbd>V</kbd> камера</li>
+  <li class="walk drive"><kbd>Esc</kbd> меню, места и полёт</li>
+  <li class="plane heli fall cabin"><kbd>Esc</kbd> меню</li>
+</ul>
+
+<pre id="stats" hidden></pre>
+<p id="note" role="status"></p>
+<p id="osm">© OpenStreetMap contributors</p>
+
+<dialog id="menu" aria-labelledby="menu-title">
+  <h1 id="menu-title">Пауза</h1>
+  <p class="share"><button id="menu-share" type="button">Поделиться игрой</button> <span id="menu-shared" role="status"></span></p>
+  <section id="online" hidden><h2>Друзья в городе</h2>
+    <label class="name">Ваше имя <input type="text" name="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
+    <p id="online-note"></p>
+    <ul id="online-list"></ul>
+    <button id="online-race" type="button" hidden>Устроить гонку</button>
+  </section>
+  <div class="two">
+  <section><h2>Графика</h2>
+  <fieldset><legend>Качество</legend>
+    <label><input type="radio" name="quality" value="auto">Авто</label>
+    <label><input type="radio" name="quality" value="high">Высокое</label>
+    <label><input type="radio" name="quality" value="medium">Среднее</label>
+    <label><input type="radio" name="quality" value="low">Низкое</label>
+  </fieldset>
+  <fieldset><legend>Дальние тени</legend>
+    <label><input type="radio" name="shadows" value="full">Подробные</label>
+    <label><input type="radio" name="shadows" value="simple">Простые</label>
+  </fieldset>
+  <fieldset><legend>Машины и люди</legend>
+    <label><input type="radio" name="crowd" value="full">Много</label>
+    <label><input type="radio" name="crowd" value="half">Меньше</label>
+    <label><input type="radio" name="crowd" value="few">Мало</label>
+  </fieldset>
+  <fieldset><legend>Живая трава</legend>
+    <label><input type="radio" name="grass" value="on">Есть</label>
+    <label><input type="radio" name="grass" value="off">Нет</label>
+  </fieldset>
+  <fieldset><legend>Кадров в секунду</legend>
+    <label><input type="radio" name="fpsLimit" value="60">60</label>
+    <label><input type="radio" name="fpsLimit" value="30">30, меньше греется</label>
+  </fieldset>
+  </section>
+  <section><h2>Город</h2>
+  <fieldset><legend>Герой</legend>
+    <label><input type="radio" name="hero" value="man">Парень</label>
+    <label><input type="radio" name="hero" value="woman">Девушка</label>
+  </fieldset>
+  <fieldset><legend>Время суток</legend>
+    <label><input type="radio" name="time" value="flow">Идёт</label>
+    <label><input type="radio" name="time" value="day">Всегда день</label>
+    <label><input type="radio" name="time" value="night">Всегда ночь</label>
+  </fieldset>
+  <fieldset><legend>Время года</legend>
+    <label><input type="radio" name="season" value="summer">Лето</label>
+    <label><input type="radio" name="season" value="autumn">Осень</label>
+    <label><input type="radio" name="season" value="winter">Зима, скользко</label>
+    <label><input type="radio" name="season" value="spring">Весна</label>
+  </fieldset>
+  <fieldset id="weather-set"><legend>Погода</legend>
+    <label><input type="radio" name="weather" value="flow">Меняется</label>
+    <label><input type="radio" name="weather" value="clear">Ясно</label>
+    <label><input type="radio" name="weather" value="rain">Дождь</label>
+  </fieldset>
+  <fieldset><legend>Воздух</legend>
+    <label><input type="radio" name="air" value="flow">Меняется</label>
+    <label><input type="radio" name="air" value="clear">Чистый</label>
+    <label><input type="radio" name="air" value="smog">Смог</label>
+  </fieldset>
+  <fieldset><legend>Заказы такси</legend>
+    <label><input type="radio" name="orders" value="on">Приходят</label>
+    <label><input type="radio" name="orders" value="off">Просто кататься</label>
+  </fieldset>
+  <fieldset><legend>Штрафы и патруль</legend>
+    <label><input type="radio" name="law" value="on">Есть</label>
+    <label><input type="radio" name="law" value="off">Нет</label>
+  </fieldset>
+  </section>
+  <section><h2>Самолёт</h2>
+  <fieldset><legend>Управление</legend>
+    <label><input type="radio" name="flight" value="arcade">Аркада, сам выравнивается</label>
+    <label><input type="radio" name="flight" value="simulator">Симулятор</label>
+  </fieldset>
+  <fieldset><legend>Нос вверх</legend>
+    <label><input type="radio" name="pitch" value="stick">Стрелка вниз, как штурвал</label>
+    <label><input type="radio" name="pitch" value="plain">Стрелка вверх</label>
+  </fieldset>
+  </section>
+  <section><h2>Звук</h2>
+  <label class="slider">Громкость<input type="range" name="volume" min="0" max="1" step="0.05"></label>
+  <label class="slider">Радио<input type="range" name="radio" min="0" max="1" step="0.05"></label>
+  </section>
+  </div>
+  <fieldset id="garage"><legend>Машина</legend><div id="menu-cars" class="pick"></div></fieldset>
+  <fieldset id="places"><legend>Показать дорогу</legend></fieldset>
+  <p id="wipe-note" hidden>Заработок, машины и рекорды сотрутся.</p>
+  <div class="buttons">
+    <button id="resume" type="button" autofocus>Продолжить</button>
+    <button id="to-help" type="button">Управление</button>
+    <button id="to-bench" type="button">Замер скорости</button>
+    <button id="to-plane" type="button">К самолёту</button>
+    <button id="to-heli" type="button">К вертолёту</button>
+    <button id="restart" type="button">Вернуться на Арбат</button>
+    <button id="wipe" type="button">Начать с нуля</button>
+  </div>
+  </dialog>
+
+<dialog id="help" aria-labelledby="help-title">
+  <h1 id="help-title">Управление</h1>
+  <div class="two">
+  <section><h2>За рулём</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>газ, тормоз и задний ход</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>руль</dd></div><div><dt><kbd>Пробел</kbd></dt><dd>ручник, срывает в занос</dd></div><div><dt><kbd>E</kbd></dt><dd>сесть и выйти</dd></div><div><dt><kbd>R</kbd></dt><dd>вернуть на дорогу</dd></div><div><dt><kbd>V</kbd></dt><dd>камера</dd></div><div><dt><kbd>N</kbd></dt><dd>радио</dd></div><div><dt><kbd>H</kbd></dt><dd>гудок: пешеходы уступают дорогу</dd></div><div><dt><kbd>L</kbd></dt><dd>фары: сами, дальний, выключены</dd></div><div><dt><kbd>Shift</kbd></dt><dd>закись азота, ставят в автосалоне</dd></div></dl></section>
+  <section><h2>Пешком</h2><dl><div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>идти</dd></div><div><dt><kbd>Shift</kbd></dt><dd>бег</dd></div><div><dt><kbd>Пробел</kbd></dt><dd>прыжок</dd></div><div><dt><kbd>E</kbd></dt><dd>сесть в машину, в кабинку; у чужой машины угнать её</dd></div><div><dt><kbd>R</kbd></dt><dd>подогнать свою машину</dd></div></dl></section>
+  <section><h2>В самолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>газ</dd></div><div><dt><kbd>↓</kbd><kbd>↑</kbd></dt><dd>нос вверх и вниз</dd></div><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>крен</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>руль направления</dd></div><div><dt><kbd>F</kbd><kbd>G</kbd></dt><dd>закрылки, шасси</dd></div><div><dt><kbd>E</kbd></dt><dd>прыгнуть, потом раскрыть парашют</dd></div></dl></section>
+  <section><h2>В вертолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>вверх и вниз</dd></div><div><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>лететь вперёд, назад и вбок</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>повернуться</dd></div><div><dt><kbd>Пробел</kbd></dt><dd>остановиться и зависнуть</dd></div><div><dt><kbd>E</kbd></dt><dd>выйти на земле и на крыше, в воздухе прыгнуть</dd></div><div><dt><kbd>R</kbd></dt><dd>вернуться на площадку у Арбата</dd></div><div><dt><kbd>1</kbd></dt><dd>взять рейс с грузом на крышу, когда вертолёт стоит</dd></div></dl></section>
+  <section><h2>Дела и прочее</h2><dl><div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>взять заказ, предложить свою цену, пропустить</dd></div><div><dt><kbd>C</kbd></dt><dd>сказать фразу друзьям или позвать их на гонку</dd></div><div><dt><kbd>4</kbd><kbd>5</kbd></dt><dd>другая своя цена, другой заказ</dd></div><div><dt><kbd>P</kbd></dt><dd>телефон таксиста: заказы, доход, профиль</dd></div><div><dt><kbd>T</kbd></dt><dd>держать, чтобы время шло быстрее</dd></div><div><dt><kbd>M</kbd></dt><dd>звук</dd></div><div><dt><kbd>F3</kbd></dt><dd>кадры в секунду</dd></div><div><dt><kbd>Esc</kbd></dt><dd>меню</dd></div></dl></section>
+  </div>
+  <p class="keys">Щелчок по игре захватывает мышь, Esc отпускает. Раскладка клавиатуры любая. Геймпад: курки газ и тормоз, левый стик руль, правый камера.</p>
+  <div class="buttons"><button id="help-close" type="button" autofocus>Понятно</button><button id="to-credits" type="button">Источники</button></div>
+</dialog>
+
+<dialog id="credits" aria-labelledby="credits-title">
+  <h1 id="credits-title">Источники</h1>
+  <!--credits-->
+  <p><a href="./licenses.txt" target="_blank" rel="noopener">Тексты лицензий библиотек</a></p>
+  <div class="buttons"><button id="credits-close" type="button">Закрыть</button></div>
+</dialog>
+
+<p id="bench-note" role="status" hidden></p>
+<dialog id="bench" aria-labelledby="bench-title">
+  <h1 id="bench-title">Замер скорости</h1>
+  <p id="bench-verdict"></p>
+  <textarea id="bench-text" readonly rows="13" aria-label="Результаты замера"></textarea>
+  <div class="buttons"><button id="bench-copy" type="button">Скопировать</button><button id="bench-close" type="button">Вернуться в игру</button></div>
+</dialog>
+
+<dialog id="shop" aria-labelledby="shop-title">
+  <header><h1 id="shop-title">Автосалон «Алатау»</h1><p id="shop-money"></p></header>
+  <div id="shop-cars"></div>
+  <div id="shop-more">
+    <section><h2>Покраска <span id="shop-paint-price"></span></h2><div id="shop-paints"></div></section>
+    <section id="shop-tune"><h2>Доработки этой машины</h2><div id="shop-parts"></div></section>
+    <section><h2>Лётная лицензия</h2><p>Летать можно и без неё, а с ней дают платные облёты города.</p><button type="button" id="shop-licence"></button></section>
+  </div>
+  <p id="shop-note" role="status"></p>
+  <button id="shop-close" type="button">Вернуться за руль</button>
+</dialog>
+
+<section id="start" aria-label="Экран старта">
+  <img id="start-photo" src="/start.webp" alt="">
+  <div id="start-body">
+    <h1>Алматы</h1>
+    <p id="start-lead">Такси, горная дорога и небо над настоящим городом</p>
+    <div id="start-bar" role="progressbar" aria-label="Загрузка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    <p id="start-state" role="status">Загружаем город…</p>
+    <button id="start-again" type="button" hidden>Попробовать снова</button>
+    <nav id="start-menu" hidden>
+      <div class="row">
+        <div class="who"><span id="start-hero-title">Герой</span><div id="start-hero" class="pick" role="group" aria-labelledby="start-hero-title"></div></div>
+        <label id="start-name-row" class="who" hidden>Имя для друзей <input type="text" id="start-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
+      </div>
+      <div class="row">
+        <div class="who"><span id="start-ride-title">На чём начать</span><div id="start-ride" class="pick" role="group" aria-labelledby="start-ride-title"></div></div>
+        <label id="start-where">Откуда начать <select id="start-place"></select></label>
+      </div>
+      <div class="who" id="start-cars"><span id="start-car-title">Машина</span><div id="start-car" class="pick" role="group" aria-labelledby="start-car-title"></div></div>
+      <p id="start-about" role="status"></p>
+      <button id="start-play" type="button">Играть</button>
+      <p id="start-saved" role="status"></p>
+      <p id="start-online" role="status" hidden></p>
+      <button id="start-fresh" type="button" hidden>Начать с нуля</button>
+      <div class="row">
+        <button id="start-settings" type="button">Настройки</button>
+        <button id="start-help" type="button">Управление</button>
+      </div>
+    </nav>
+    <p id="start-touch" hidden>На телефоне играйте в горизонтальном положении. Старым и слабым телефонам игра может быть не по силам.</p>
+    <p id="start-slow" hidden>Браузер рисует без видеокарты, поэтому игра будет тормозить. Включите в его настройках «Аппаратное ускорение» (в Chrome и Edge: Настройки → Система) и перезапустите браузер.</p>
+    <p id="start-rival" hidden></p>
+    <noscript><p>Для игры нужен JavaScript.</p></noscript>
+  </div>
+</section>
+<script>if (location.protocol === 'file:') document.getElementById('start-state').textContent = 'Игра не открывается прямо из папки. Нужен веб-сервер: как его запустить, написано в README.';</script>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

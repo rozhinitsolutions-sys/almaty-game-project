@@ -1,0 +1,80 @@
+import { CONFIG, type CarId, type CarSpec } from '../config';
+import { SHOP } from '../world/landmarks';
+import type { Car } from './car';
+import type { Purse } from './taxi';
+import { PARTS, stockTune, tuned, type Part, type Tune } from './tuning';
+
+const S = CONFIG.shop;
+export const CAR_IDS = Object.keys(S.stock) as CarId[];
+export type Deal = 'ok' | 'poor' | 'have';
+
+/** Гараж игрока: все машины свои с самого начала, у каждой цвет и доработки. Деньги лежат в кошельке такси. */
+export class Career {
+  readonly paint: Record<CarId, number> = { ...S.stock };
+  /** Доработки каждой машины. */
+  readonly tune = Object.fromEntries(CAR_IDS.map((id) => [id, stockTune()])) as Record<CarId, Tune>;
+  current: CarId = 'oldSedan';
+  licence = false;
+  /** Меняется с каждой покупкой: экран салона и машина перерисовываются. */
+  version = 0;
+  private readonly purse: Purse;
+  private readonly car: Car;
+  private readonly pose = { x: 0, y: 0, z: 0, yaw: 0 };
+
+  constructor(purse: Purse, car: Car) { this.purse = purse; this.car = car; }
+
+  /** Цвет кузова сейчас. */
+  get color(): number { return S.paints[this.paint[this.current]]![1]; }
+  /** Доехал ли до салона: на машине остановился у входа, пешком подошёл. */
+  near(x: number, z: number): boolean { return Math.hypot(x - SHOP.stop.x, z - SHOP.stop.z) < SHOP.reach; }
+
+  private pay(price: number): boolean { if (this.purse.money < price) return false; this.purse.money -= price; return true; }
+  /** Пересесть на другую машину. */
+  take(id: CarId): Deal {
+    if (id === this.current) return 'have';
+    this.drive(id);
+    return 'ok';
+  }
+  respray(i: number): Deal {
+    if (this.paint[this.current] === i || !S.paints[i]) return 'have';
+    if (!this.pay(S.paint)) return 'poor';
+    this.paint[this.current] = i; this.version++;
+    return 'ok';
+  }
+  /** Своя машина со всеми доработками. */
+  get spec(): CarSpec { return tuned(CONFIG.cars[this.current], this.tune[this.current]); }
+  /** Цена следующего уровня; null — дальше некуда. */
+  next(p: Part): number | null { return CONFIG.tuning.price[p][this.tune[this.current][p]] ?? null; }
+  upgrade(p: Part): Deal {
+    const price = this.next(p);
+    if (price === null) return 'have';
+    if (!this.pay(price)) return 'poor';
+    this.tune[this.current][p]++; this.drive(this.current);
+    return 'ok';
+  }
+  learn(): Deal {
+    if (this.licence) return 'have';
+    if (!this.pay(S.licence)) return 'poor';
+    this.licence = true; this.version++;
+    return 'ok';
+  }
+
+  /** Другая машина встаёт ровно туда, где стояла прежняя. */
+  private drive(id: CarId): void {
+    const { car, pose } = this;
+    pose.x = car.pos.x; pose.y = car.pos.y - car.spec.rideHeight; pose.z = car.pos.z; pose.yaw = car.yaw;
+    this.current = id;
+    car.fit(this.spec); car.teleport(pose);
+    this.version++;
+  }
+  /** Из сохранения. */
+  recall(current: CarId, paint: readonly number[], licence: boolean, tune: readonly number[] = []): void {
+    CAR_IDS.forEach((id, i) => PARTS.forEach((p, k) => { this.tune[id][p] = tune[i * PARTS.length + k] ?? 0; }));
+    CAR_IDS.forEach((id, i) => { const p = paint[i]; if (p !== undefined && S.paints[p]) this.paint[id] = p; });
+    this.licence = licence;
+    if (current !== this.current || this.car.spec !== this.spec) this.drive(current); else this.version++;
+  }
+  /** Новая игра: сразу за рулём такси. */
+  begin(): void { this.take('cab'); }
+  reset(): void { Object.assign(this.paint, S.stock); this.recall('cab', [], false); }
+}

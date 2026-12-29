@@ -1,0 +1,185 @@
+import { BONES, PARENT } from '../world/bones';
+import { clamp, lerp } from '../world/math';
+
+/** Градусы по циклу шага, начиная с касания пяткой: бедро, колено, стопа. По данным анализа походки. */
+const WALK_HIP = [28, 26, 21, 14, 7, 0, -6, -10, -12, -10, -4, 5, 15, 24, 30, 33, 33, 31, 29, 28];
+const WALK_KNEE = [5, 14, 18, 16, 12, 8, 6, 6, 10, 20, 36, 52, 62, 60, 48, 30, 14, 4, 1, 3];
+const WALK_FOOT = [0, -6, -3, 2, 6, 8, 10, 11, 7, -6, -18, -14, -4, 2, 3, 2, 1, 0, 0, 0];
+const RUN_HIP = [35, 30, 22, 12, 2, -7, -12, -10, -2, 12, 26, 38, 48, 54, 56, 54, 50, 45, 41, 38];
+const RUN_KNEE = [22, 38, 42, 36, 26, 18, 16, 28, 50, 76, 95, 102, 96, 80, 60, 40, 26, 18, 16, 18];
+const RUN_FOOT = [4, 12, 16, 14, 6, -6, -20, -26, -18, -10, -4, 0, 2, 4, 4, 4, 4, 4, 4, 4];
+const RAD = Math.PI / 180;
+const at = (t: readonly number[], phase: number) => { const u = ((((phase / (Math.PI * 2)) % 1) + 1) % 1) * t.length, i = Math.floor(u), f = u - i; return (t[i]! * (1 - f) + t[(i + 1) % t.length]! * f) * RAD; };
+
+export interface Stance {
+  x: number; y: number; z: number; yaw: number;
+  /** Фаза: π на каждый шаг. */
+  gait: number; speed: number;
+  /** 0 стоит, 1 лежит головой по fallYaw. */
+  fall: number; fallYaw: number;
+  /** 0..1: в воздухе. */
+  air: number;
+  /** Поворот головы, рад. */
+  look: number;
+  /** Своё время: дыхание и переминание. */
+  time: number; seed: number;
+  /** 0..1: поднятая рука. */
+  hail: number;
+  /** 0..1: несёт зонт в правой руке. */
+  umbrella: number;
+  /** Сидит в машине: матрица сиденья 3×4 строками, начало в точке таза. */
+  seat: Float32Array | null;
+  /** Сидит за штурвалом: 0..1. */
+  hands: number;
+  /** Поворот руля в руках, −1..1. */
+  steer: number;
+  sky: SkyStance | null;
+  /** Прежняя поза, матрицы костей в мире: из неё тело плавно переходит в новую, turn 0..1. */
+  from: Float32Array | null; turn: number;
+}
+/** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
+export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
+export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, sky: null, from: null, turn: 1 });
+
+const N = BONES.length;
+/** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
+export const poseMatrices = new Float32Array(N * 12);
+const M = poseMatrices;
+const root = new Float32Array(12);
+const Rz = new Float64Array(9);
+
+/** M[b] = M[parent] · T(j) · R · T(−j). R строкой. */
+function bone(b: number, j: readonly number[], R: Float64Array): void {
+  const p = PARENT[b]!, o = b * 12, S = p < 0 ? root : M, q = p < 0 ? 0 : p * 12;
+  const x = j[0]!, y = j[1]!, z = j[2]!;
+  // Сдвиг: j − R·j.
+  const tx = x - (R[0]! * x + R[1]! * y + R[2]! * z), ty = y - (R[3]! * x + R[4]! * y + R[5]! * z), tz = z - (R[6]! * x + R[7]! * y + R[8]! * z);
+  for (let r = 0; r < 3; r++) {
+    const a = S[q + r * 4]!, c = S[q + r * 4 + 1]!, d = S[q + r * 4 + 2]!;
+    M[o + r * 4] = a * R[0]! + c * R[3]! + d * R[6]!;
+    M[o + r * 4 + 1] = a * R[1]! + c * R[4]! + d * R[7]!;
+    M[o + r * 4 + 2] = a * R[2]! + c * R[5]! + d * R[8]!;
+    M[o + r * 4 + 3] = a * tx + c * ty + d * tz + S[q + r * 4 + 3]!;
+  }
+}
+/** Порядок: сначала вокруг Z, потом X, потом Y. */
+function euler(x: number, y: number, z: number): Float64Array {
+  const cx = Math.cos(x), sx = Math.sin(x), cy = Math.cos(y), sy = Math.sin(y), cz = Math.cos(z), sz = Math.sin(z);
+  Rz[0] = cy * cz + sy * sx * sz; Rz[1] = -cy * sz + sy * sx * cz; Rz[2] = sy * cx;
+  Rz[3] = cx * sz; Rz[4] = cx * cz; Rz[5] = -sx;
+  Rz[6] = -sy * cz + cy * sx * sz; Rz[7] = sy * sz + cy * sx * cz; Rz[8] = cy * cx;
+  return Rz;
+}
+/** Сгиб вокруг оси X, повёрнутой в плоскости тела на угол a: предплечье в позе покоя смотрит вбок. */
+function tilted(flex: number, a: number): Float64Array {
+  const c = Math.cos(a), s = Math.sin(a), cf = Math.cos(flex), sf = Math.sin(flex);
+  Rz[0] = c * c + s * s * cf; Rz[1] = c * s * (1 - cf); Rz[2] = s * sf;
+  Rz[3] = c * s * (1 - cf); Rz[4] = s * s + c * c * cf; Rz[5] = -c * sf;
+  Rz[6] = -s * sf; Rz[7] = c * sf; Rz[8] = cf;
+  return Rz;
+}
+const footLow = (b: number, j: readonly number[], toe: number) => {
+  const o = b * 12, y = (x: number, yy: number, z: number) => M[o + 4]! * x + M[o + 5]! * yy + M[o + 6]! * z + M[o + 7]!;
+  return Math.min(y(j[0]!, 0, j[2]! - 0.055), y(j[0]!, 0, j[2]! + toe));
+};
+
+/** Сидит на заднем сиденье: колени согнуты, руки на бёдрах, голова чуть качается вместе с машиной. */
+function sit(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
+  const J = (i: number) => joints[i]!, m = s.seat!, k = Math.min(scale, 1), p = J(0), breathe = Math.sin(s.time * 1.7 + s.seed * 9) * 0.008;
+  for (let r = 0; r < 3; r++) {
+    const a = m[r * 4]! * k, b = m[r * 4 + 1]! * k, c = m[r * 4 + 2]! * k;
+    root[r * 4] = a; root[r * 4 + 1] = b; root[r * 4 + 2] = c; root[r * 4 + 3] = m[r * 4 + 3]! - a * p[0]! - b * p[1]! - c * p[2]!;
+  }
+  bone(0, p, euler(-0.3, 0, 0)); bone(1, J(1), euler(0.1, 0, 0)); bone(2, J(2), euler(0.12 + breathe, 0, 0));
+  bone(3, J(3), euler(0.06, s.look * 0.4, 0)); bone(4, J(4), euler(0.04, s.look * 0.7, 0));
+  for (const [side, arm, elbow, hand, hip, knee, foot] of [[1, 5, 7, 9, 11, 13, 15], [-1, 6, 8, 10, 12, 14, 16]] as const) {
+    const a = J(arm), e = J(elbow), hang = Math.atan2(Math.abs(e[0]! - a[0]!), a[1]! - e[1]!);
+    bone(arm, a, euler(-0.36 - s.hands * 0.24 + side * s.steer * 0.3, 0, -side * (hang - 0.06))); bone(elbow, e, tilted(-0.95 - s.hands * 0.15, side * (hang - 0.06))); bone(hand, J(hand), euler(0, 0, 0));
+    bone(hip, J(hip), euler(-1.2, 0, side * 0.06)); bone(knee, J(knee), euler(1.5, 0, 0)); bone(foot, J(foot), euler(0, 0, 0));
+  }
+}
+
+/** Падает плашмя с раскинутыми руками или висит в подвеске, держа клеванты. */
+function sky(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
+  const J = (i: number) => joints[i]!, k = s.sky!, o = k.open, p = J(2), flap = (1 - o) * Math.sin(s.time * 9) * 0.03;
+  const tilt = lerp(lerp(1.4, 2.45, k.dive), -k.swing, o), cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), R = euler(tilt, 0, 0), cb = Math.cos(-k.bank), sb = Math.sin(-k.bank);
+  // Поворот: курс · крен вокруг носа · наклон вперёд.
+  const m = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let c = 0; c < 3; c++) { const x = cb * R[c]! - sb * R[3 + c]!, y = sb * R[c]! + cb * R[3 + c]!, z = R[6 + c]!; m[c] = cy * x + sy * z; m[3 + c] = y; m[6 + c] = -sy * x + cy * z; }
+  const at = [s.x, s.y + p[1]! * scale, s.z];
+  for (let r = 0; r < 3; r++) { for (let c = 0; c < 3; c++) root[r * 4 + c] = m[r * 3 + c]! * scale; root[r * 4 + 3] = at[r]! - scale * (m[r * 3]! * p[0]! + m[r * 3 + 1]! * p[1]! + m[r * 3 + 2]! * p[2]!); }
+  const arch = (1 - o) * -0.16;
+  bone(0, J(0), euler(arch + o * 0.08, 0, 0)); bone(1, J(1), euler(arch, 0, 0)); bone(2, J(2), euler(arch * 0.6, 0, 0));
+  bone(3, J(3), euler(lerp(-0.35, 0.05, o), s.look * 0.4, 0)); bone(4, J(4), euler(lerp(-0.45, 0.12, o), s.look * 0.6, 0));
+  for (const [side, arm, elbow, hand, hip, knee, foot] of [[1, 5, 7, 9, 11, 13, 15], [-1, 6, 8, 10, 12, 14, 16]] as const) {
+    const a = J(arm), e = J(elbow), hang = Math.atan2(Math.abs(e[0]! - a[0]!), a[1]! - e[1]!), pull = clamp(k.brake + side * k.bank * 0.9, 0, 1);
+    const open = lerp(lerp(1.75, 0.35, k.dive), lerp(2.72, 1.5, pull), o) + flap;
+    bone(arm, a, euler(lerp(0.12, -0.18, o), 0, -side * (hang - open)));
+    bone(elbow, e, tilted(-lerp(lerp(0.75, 0.15, k.dive), lerp(0.35, 1.7, pull), o), side * (hang - open)));
+    bone(hand, J(hand), euler(0, 0, 0));
+    bone(hip, J(hip), euler(lerp(0.12, -0.35 - k.swing * 0.3, o) - flap * 2, 0, side * lerp(0.3 - k.dive * 0.2, 0.09, o)));
+    bone(knee, J(knee), euler(lerp(lerp(0.95, 0.2, k.dive), 0.42, o) + flap * 3 * side, 0, 0));
+    bone(foot, J(foot), euler(0.55, 0, 0));
+  }
+}
+
+/** Ставит тело в позу и пишет матрицы в poseMatrices. joints — суставы этого тела, scale — рост. */
+export function pose(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
+  stand(s, joints, scale);
+  if (!s.from || s.turn >= 1) return;
+  const k = s.turn * s.turn * (3 - 2 * s.turn);
+  for (let i = 0; i < M.length; i++) M[i] = s.from[i]! + (M[i]! - s.from[i]!) * k;
+}
+function stand(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
+  if (s.seat) { sit(s, joints, scale); return; }
+  if (s.sky) { sky(s, joints, scale); return; }
+  const J = (i: number) => joints[i]!;
+  const run = clamp((s.speed - 2.2) / 1.6, 0, 1), go = clamp(s.speed / 0.9, 0, 1), idle = 1 - go, lie = clamp(s.fall, 0, 1), air = s.air * (1 - lie);
+  const amp = go * lerp(clamp(0.62 + s.speed * 0.28, 0.6, 1.15), 1, run) * (1 - lie);
+  const breathe = Math.sin(s.time * 1.7 + s.seed * 9), sway = Math.sin(s.time * 0.55 + s.seed * 5);
+  const phase = s.gait;
+  const leg = (ph: number, walk: readonly number[], fast: readonly number[]) => lerp(at(walk, ph), at(fast, ph), run) * amp;
+  // Корень: масштаб, поворот, падение.
+  const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw);
+  root.fill(0);
+  root[0] = cy * scale; root[2] = sy * scale; root[5] = scale; root[8] = -sy * scale; root[10] = cy * scale;
+  const twist = Math.cos(phase) * 0.09 * amp * (1 + run * 0.6);
+  const lean = 0.03 * go + 0.17 * run + 0.05 * air;
+  bone(0, J(0), euler(lean * 0.35, twist, Math.sin(phase) * 0.045 * amp + sway * 0.025 * idle));
+  bone(1, J(1), euler(lean * 0.35, -twist * 0.6, -Math.sin(phase) * 0.035 * amp - sway * 0.022 * idle));
+  bone(2, J(2), euler(lean * 0.3 + breathe * 0.008, -twist * 1.5, 0));
+  bone(3, J(3), euler(-lean * 0.35, s.look * 0.35 + twist * 0.5, 0));
+  bone(4, J(4), euler(-lean * 0.35 + 0.03, s.look * 0.6 + twist * 0.5, lie * 0.25));
+  for (const [side, arm, elbow, hand, hip, knee, foot, ph] of [[1, 5, 7, 9, 11, 13, 15, phase], [-1, 6, 8, 10, 12, 14, 16, phase + Math.PI]] as const) {
+    const a = J(arm), e = J(elbow), hang = Math.atan2(Math.abs(e[0]! - a[0]!), a[1]! - e[1]!);
+    // Рука идёт навстречу своей ноге.
+    const swing = (-Math.cos(ph + 0.25) * lerp(0.34, 0.7, run)) * amp;
+    // Голосует правой рукой и чуть покачивает ею.
+    const up = side < 0 ? s.hail * (1 - lie) : 0, open = 0.07 + air * 0.75 + lie * (0.9 + s.seed * 0.5) + run * 0.05 + up * (2.05 + Math.sin(s.time * 5.2) * 0.13);
+    const drop = -side * (hang - open), hold = side < 0 ? s.umbrella * (1 - lie) : 0;
+    bone(arm, a, euler(lerp(swing - 0.04 + air * 0.35 - up * 0.35, -0.42, hold), 0, drop));
+    const flex = -(lerp(0.16 + Math.max(0, -swing) * 0.5, 1.45 + swing * -0.25, run * go) + air * 0.5 + lie * 0.6 + idle * 0.02 + up * 0.25);
+    bone(elbow, e, tilted(lerp(flex, -1.75, hold), side * (hang - open) * 1));
+    bone(hand, J(hand), euler(0, 0, 0));
+    const h = -leg(ph, WALK_HIP, RUN_HIP) - air * (side > 0 ? 0.75 : 0.2) - lie * 0.25 * (side > 0 ? 1 : 0.2), k = leg(ph, WALK_KNEE, RUN_KNEE) + air * (side > 0 ? 1.1 : 0.7) + 0.03 + lie * 0.55 * (side > 0 ? 1 : 0.3);
+    bone(hip, J(hip), euler(h - lean * 0.35, 0, side * (0.025 + lie * 0.2 - 0.02 * go)));
+    bone(knee, J(knee), euler(k, 0, 0));
+    bone(foot, J(foot), euler(-leg(ph, WALK_FOOT, RUN_FOOT) - (h + k) * 0.0 + air * 0.45 + lie * 0.5 - idle * (1 - lie) * (h + k), side * 0.12 * (1 - run), 0));
+  }
+  // Таз опускается так, чтобы нижняя стопа стояла на земле; на бегу между шагами есть полёт.
+  const low = Math.min(footLow(15, J(15), 0.17), footLow(16, J(16), 0.17));
+  const hop = run * go * Math.max(0, Math.sin(phase * 2 - 0.9)) * 0.055;
+  let dy = -low + hop;
+  if (air > 0.5) dy = 0;
+  if (lie > 0) {
+    // Поворот всего тела вокруг стоп: падает по направлению удара и ложится на землю.
+    const ang = lie * lie * (3 - 2 * lie) * 1.52, c = Math.cos(ang), q = Math.sin(ang), ux = Math.sin(s.fallYaw), uz = Math.cos(s.fallYaw);
+    for (let b = 0; b < N; b++) for (let k = 0; k < 4; k++) {
+      const o = b * 12 + k, x = M[o]!, y = M[o + 4]! + (k === 3 ? dy : 0), z = M[o + 8]!, al = x * ux + z * uz;
+      const na = al * c + y * q, ny = y * c - al * q;
+      M[o] = x + ux * (na - al); M[o + 4] = ny; M[o + 8] = z + uz * (na - al);
+    }
+    dy = 0.13 * lie * scale;
+  }
+  for (let b = 0; b < N; b++) { const o = b * 12; M[o + 3]! += s.x; M[o + 7]! += s.y + dy; M[o + 11]! += s.z; }
+}

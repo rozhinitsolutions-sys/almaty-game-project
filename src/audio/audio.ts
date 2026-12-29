@@ -1,0 +1,388 @@
+import { CONFIG } from '../config';
+import type { Simulation } from '../sim/simulation';
+import type { Chime } from '../sim/taxi';
+import { clamp, smoothstep } from '../world/math';
+import { Radio } from './radio';
+import { ENGINE_LOOP_RPM, loopWeights, renderEngineLoop } from './synth';
+
+const A = CONFIG.audio;
+
+/** Чужая машина рядом: шорох шин и мотор, громче и правее или левее по положению. */
+interface Voice { id: number; road: GainNode; tone: BiquadFilterNode; motor: GainNode; src: AudioBufferSourceNode; pan: StereoPannerNode; near: number }
+
+/** Звук целиком процедурный. Браузер разрешает его только после действия игрока. */
+export class GameAudio {
+  private ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private engineFilter!: BiquadFilterNode;
+  private readonly loops: { src: AudioBufferSourceNode; gain: GainNode; rpm: number; load: boolean; index: number }[] = [];
+  private readonly weights = new Float32Array(ENGINE_LOOP_RPM.length);
+  private skid!: GainNode;
+  private skidTone!: BiquadFilterNode;
+  private gravel!: GainNode;
+  private wind!: GainNode;
+  private noise!: AudioBuffer;
+  private hum!: GainNode;
+  private crickets!: GainNode;
+  private rain!: GainNode;
+  private rainTone!: BiquadFilterNode;
+  private prop!: { out: GainNode; tone: BiquadFilterNode; saw: OscillatorNode; low: OscillatorNode; chop: OscillatorNode };
+  private horn!: GainNode;
+  private klaxon!: GainNode; private hiss = 0;
+  private rush!: GainNode;
+  private rushTone!: BiquadFilterNode;
+  /** События полёта: касание полосы, удар, рывок купола. Игра кладёт силу, звук забирает. */
+  squeak = 0;
+  crash = 0;
+  jerk = 0;
+  /** Удар корпуса вертолёта. */
+  bang = 0;
+  private readonly voices: Voice[] = [];
+  private readonly near = new Float32Array(A.voices);
+  private readonly who = new Int32Array(A.voices);
+  private load = 0;
+  private stepped = 0;
+  private bird = 2;
+  private wasOnFoot = true;
+  private lastImpact = -1;
+  volume = 1;
+  /** Радио: громкость 0..1 и станция, 0 выключено. */
+  radio = 0.6;
+  station = 0;
+  private tuner: Radio | null = null;
+  private siren!: { osc: OscillatorNode; gain: GainNode; pan: StereoPannerNode };
+  paused = false;
+
+  /** Вызывать из обработчика клавиши или клика. */
+  unlock(): void {
+    if (this.ctx) { if (this.ctx.state === 'suspended' && !this.paused) void this.ctx.resume(); return; }
+    let ctx: AudioContext;
+    try { ctx = new AudioContext(); } catch { return; }
+    this.ctx = ctx;
+    this.master = ctx.createGain();
+    this.master.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    this.master.connect(comp).connect(ctx.destination);
+
+    this.tuner = new Radio(ctx, this.master);
+    const osc = ctx.createOscillator(), soft = ctx.createBiquadFilter(), wail = ctx.createGain(), pan = ctx.createStereoPanner();
+    osc.type = 'sawtooth'; soft.type = 'lowpass'; soft.frequency.value = 2100; wail.gain.value = 0;
+    osc.connect(soft).connect(wail).connect(pan).connect(this.master); osc.start();
+    this.siren = { osc, gain: wail, pan };
+
+    this.engineFilter = ctx.createBiquadFilter();
+    this.engineFilter.type = 'lowpass';
+    this.engineFilter.Q.value = 0.6;
+    this.engineFilter.connect(this.master);
+    ENGINE_LOOP_RPM.forEach((rpm, index) => {
+      for (const load of [false, true]) {
+        const data = renderEngineLoop(rpm, load ? 1 : 0, ctx.sampleRate);
+        const buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
+        buffer.copyToChannel(data, 0);
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        src.connect(gain).connect(this.engineFilter);
+        src.start();
+        this.loops.push({ src, gain, rpm, load, index });
+      }
+    });
+
+    this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noiseLoop = () => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      s.start(0, Math.random());
+      return s;
+    };
+    const band = (type: BiquadFilterType, f: number, q: number) => {
+      const b = ctx.createBiquadFilter();
+      b.type = type; b.frequency.value = f; b.Q.value = q;
+      return b;
+    };
+    const gain = (v: number, to: AudioNode) => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      g.connect(to);
+      return g;
+    };
+    // Визг: узкие резонансы на шуме плюс широкий шорох резины.
+    this.skid = gain(0, this.master);
+    const rubber = noiseLoop();
+    this.skidTone = band('bandpass', 760, 16);
+    rubber.connect(this.skidTone).connect(gain(3.2, this.skid));
+    rubber.connect(band('bandpass', 1180, 20)).connect(gain(1.7, this.skid));
+    rubber.connect(band('bandpass', 620, 0.8)).connect(gain(0.35, this.skid));
+    this.gravel = gain(0, this.master);
+    noiseLoop().connect(band('lowpass', 420, 0.7)).connect(this.gravel);
+    this.wind = gain(0, this.master);
+    noiseLoop().connect(band('bandpass', 480, 0.4)).connect(this.wind);
+    this.hum = gain(0, this.master);
+    noiseLoop().connect(band('lowpass', 210, 0.4)).connect(this.hum);
+    noiseLoop().connect(band('bandpass', 900, 0.3)).connect(gain(0.1, this.hum));
+    // Сверчки: высокий тон, прерываемый двумя медленными волнами.
+    this.rain = gain(0, this.master); this.rainTone = band('lowpass', 5200, 0.3);
+    noiseLoop().connect(band('highpass', 900, 0.3)).connect(this.rainTone).connect(this.rain);
+    this.crickets = gain(0, this.master);
+    const chirp = gain(0, this.crickets), tone = ctx.createOscillator(), beat = ctx.createOscillator(), depth = ctx.createGain();
+    depth.gain.value = 0.5; depth.connect(chirp.gain);
+    tone.frequency.value = 4300; beat.type = 'square'; beat.frequency.value = 13; tone.connect(chirp); beat.connect(depth); tone.start(); beat.start();
+    // Винт: низкий рокот лопастей, над ним рваный шум воздуха с той же частотой.
+    const out = gain(0, this.master), low = ctx.createOscillator(), saw = ctx.createOscillator(), chop = ctx.createOscillator(), propTone = band('lowpass', 600, 0.5), air = gain(0.35, out), beatDepth = ctx.createGain();
+    saw.type = 'sawtooth'; low.type = 'square'; chop.type = 'sawtooth'; beatDepth.gain.value = 0.3;
+    saw.connect(gain(0.3, propTone)); low.connect(gain(0.16, propTone)); propTone.connect(out);
+    noiseLoop().connect(band('bandpass', 520, 0.5)).connect(air); chop.connect(beatDepth).connect(air.gain);
+    for (const o of [saw, low, chop]) o.start();
+    this.prop = { out, tone: propTone, saw, low, chop };
+    this.horn = gain(0, this.master);
+    this.klaxon = gain(0, this.master);
+    for (const f of [392, 494]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(band('lowpass', 2300, 0.7)).connect(this.klaxon); o.start(); }
+    const reed = ctx.createOscillator(); reed.type = 'sawtooth'; reed.frequency.value = 640; reed.connect(band('bandpass', 1300, 1.2)).connect(this.horn); reed.start();
+    this.rush = gain(0, this.master); this.rushTone = band('bandpass', 420, 0.35);
+    noiseLoop().connect(this.rushTone).connect(this.rush); noiseLoop().connect(band('lowpass', 160, 0.5)).connect(gain(0.7, this.rush));
+    for (let i = 0; i < A.voices; i++) {
+      const pan = ctx.createStereoPanner(); pan.connect(this.master);
+      const road = gain(0, pan), motor = gain(0, pan), tone = band('bandpass', 700, 0.5), src = ctx.createBufferSource();
+      noiseLoop().connect(tone).connect(road);
+      src.buffer = this.loops[2]!.src.buffer; src.loop = true; src.connect(band('lowpass', 520, 0.5)).connect(motor); src.start(0, Math.random() * 0.5);
+      this.voices.push({ id: -1, road, tone, motor, src, pan, near: 0 });
+    }
+    void ctx.resume();
+  }
+
+  update(sim: Simulation, heading: number, dt: number): void {
+    const { ctx } = this, { car } = sim, inside = sim.inCar;
+    if (!ctx) { car.impact = this.squeak = this.crash = this.jerk = this.bang = 0; if (sim.taxi) sim.taxi.chime = ''; if (sim.race) sim.race.chime = ''; if (sim.rally) sim.rally.chime = ''; return; }
+    const now = ctx.currentTime;
+    const set = (p: AudioParam, v: number, tau = 0.03) => p.setTargetAtTime(v, now, tau);
+    set(this.master.gain, this.paused ? 0 : A.master * this.volume, 0.08);
+
+    const rpm = car.drivetrain.rpm * car.spec.look.voice;
+    const k = car.drivetrain.rpm / car.spec.engine.redlineRpm;
+    const throttle = car.drivetrain.shifting ? 0 : car.throttle;
+    this.load += (throttle - this.load) * Math.min(1, dt * 14);
+    loopWeights(rpm, this.weights);
+    for (let i = 0; i < this.loops.length; i++) {
+      const l = this.loops[i]!;
+      const mix = l.load ? this.load : 1 - this.load;
+      set(l.gain.gain, this.weights[l.index]! * Math.sqrt(mix) * A.engine * (inside ? 1 : 0) * (0.5 + 0.5 * k) * (l.load ? 1 : 0.62), inside ? 0.025 : 0.12);
+      set(l.src.playbackRate, clamp(rpm / l.rpm, 0.5, 2), 0.02);
+    }
+    set(this.engineFilter.frequency, 700 + this.load * 2300 + k * 3200);
+
+    let slip = 0;
+    let grass = 0;
+    for (let i = 0; i < 4; i++) {
+      const w = car.wheels[i]!;
+      if (!w.grounded) continue;
+      if (w.loose) grass += 0.25; else slip = Math.max(slip, w.slip);
+    }
+    const squeal = smoothstep(1.6, 7, slip);
+    set(this.skid.gain, squeal * A.skid, 0.04);
+    set(this.skidTone.frequency, 690 + squeal * 170 + Math.sin(now * 9) * 14, 0.05);
+    set(this.gravel.gain, grass * smoothstep(1, 22, car.speed) * 0.9, 0.06);
+    const v = clamp(car.speed / 50, 0, 1);
+    set(this.wind.gain, v * v * A.wind, 0.1);
+
+    if (car.impact > 1 && now - this.lastImpact > 0.12) {
+      this.lastImpact = now;
+      this.thud(clamp(car.impact / 9, 0.08, 1));
+    }
+    car.impact = 0;
+    this.sky(ctx, sim);
+    if (sim.taxi?.chime) { this.chime(ctx, sim.taxi.chime); sim.taxi.chime = ''; }
+    this.tuner!.update(this.paused || !inside ? 0 : this.station, this.radio * A.radio);
+    this.chase(ctx, sim, heading);
+    const race = sim.rally?.chime ? sim.rally : sim.race;
+    if (race?.chime) {
+      const c = race.chime;
+      race.chime = '';
+      if (c === 'end') [523, 659, 784, 1047].forEach((f, i) => this.tone(ctx, f, now + i * 0.11, 0.35)); else this.tone(ctx, c === 'go' ? 988 : 494, now, c === 'go' ? 0.6 : 0.18);
+    }
+    this.city(ctx, sim, heading, dt);
+  }
+
+  private tone(ctx: AudioContext, f: number, at: number, len: number): void {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(A.chime, at + 0.008); g.gain.setTargetAtTime(0, at + len * 0.5, len * 0.22);
+    o.connect(g).connect(this.master); o.start(at); o.stop(at + len + 0.6);
+  }
+
+  /** Сирена патруля: вой издалека, рядом с остановленным молчит. */
+  private chase(ctx: AudioContext, sim: Simulation, heading: number): void {
+    const { police, player } = sim, now = ctx.currentTime, on = police?.phase === 'chase', { osc, gain, pan } = this.siren;
+    const d = police?.distance ?? 1e9, dx = (police?.pos.x ?? 0) - player.x, dz = (police?.pos.z ?? 0) - player.z;
+    gain.gain.setTargetAtTime(on ? A.siren * (30 / (30 + d)) * smoothstep(320, 120, d) : 0, now, 0.15);
+    if (!on) return;
+    // Вблизи сирена сбивается на частый вой.
+    const fast = d < 45, k = 0.5 - 0.5 * Math.cos(now * (fast ? 13 : 2.4));
+    osc.frequency.setTargetAtTime(560 + k * 760, now, 0.02);
+    pan.pan.setTargetAtTime(clamp((dz * Math.sin(heading) - dx * Math.cos(heading)) / (d + 8), -0.85, 0.85), now, 0.1);
+  }
+
+  /** Самолёт, свист ветра и купол. */
+  private sky(ctx: AudioContext, sim: Simulation): void {
+    const { plane, chute, heli, player, mode } = sim, now = ctx.currentTime, set = (p: AudioParam, v: number, tau: number) => p.setTargetAtTime(v, now, tau);
+    if (!plane || !chute || !heli) return;
+    const mine = mode === 'plane', d = mine ? 0 : Math.hypot(plane.pos.x - player.x, plane.pos.y - player.y, plane.pos.z - player.z), rpm = plane.rpm;
+    // Улетающий самолёт слышно издалека, стоящий на перроне молчит.
+    const loud = plane.crashed || (!mine && !sim.ghost) ? 0 : (0.3 + rpm * 0.7) * (mine ? 1 : 26 / (26 + d)), blades = 12 + rpm * 78;
+    // Вертолёт рядом перекрывает самолёт: три лопасти хлопают около восемнадцати раз в секунду.
+    const own = mode === 'heli', away = own ? 0 : Math.hypot(heli.pos.x - player.x, heli.pos.y - player.y, heli.pos.z - player.z), chop = heli.crashed || heli.rpm < 0.03 || away > 900 || mine ? 0 : heli.rpm;
+    if (chop > 0) {
+      const beat = 3 + chop * 15.5, load = 0.55 + heli.throttle * 0.6;
+      set(this.prop.out.gain, chop * load * A.rotor * (own ? 1 : 24 / (24 + away)), 0.06); set(this.prop.tone.frequency, 160 + chop * (260 + heli.throttle * 380), 0.08);
+      set(this.prop.saw.frequency, beat, 0.05); set(this.prop.low.frequency, beat * 2, 0.05); set(this.prop.chop.frequency, beat, 0.05);
+    } else {
+      set(this.prop.out.gain, loud * A.prop, 0.06); set(this.prop.tone.frequency, 220 + rpm * 900, 0.08);
+      set(this.prop.saw.frequency, blades, 0.05); set(this.prop.low.frequency, blades / 2, 0.05); set(this.prop.chop.frequency, blades, 0.05);
+    }
+    set(this.horn.gain, mine && plane.stall > 0.35 && !plane.crashed ? A.stallHorn : 0, 0.03);
+    const v = mine ? plane.speed : own ? heli.speed : mode === 'fall' ? chute.speed * (1 - chute.open * 0.35) * 1.5 : 0, k = clamp(v / 95, 0, 1);
+    set(this.rush.gain, k * k * A.rush * (mine || own ? 0.5 : 1), 0.12); set(this.rushTone.frequency, 260 + k * 700, 0.15);
+    if (this.squeak > 0.5) { this.skid.gain.setValueAtTime(clamp(this.squeak / 5, 0.15, 0.7) * A.skid, now); this.tick(ctx, clamp(this.squeak / 6, 0.15, 0.8), 180, 0.2); }
+    if (this.crash > 0) { this.thud(1); this.tick(ctx, 0.9, 2600, 0.5); }
+    if (this.bang > 0) this.thud(clamp(this.bang / 8, 0.15, 0.9));
+    if (this.jerk > 0) { this.tick(ctx, A.canopy, 900, 0.35); this.tick(ctx, A.canopy * 0.8, 260, 0.6); }
+    this.squeak = this.crash = this.jerk = this.bang = 0;
+  }
+
+  /** Звонок заказа, согласие, дверь, оплата и отказ. */
+  private chime(ctx: AudioContext, what: Exclude<Chime, ''>): void {
+    const p = A.chime;
+    if (what === 'door') { this.tick(ctx, 0.55, 260, 0.13); this.tick(ctx, 0.22, 1500, 0.05); return; }
+    if (what === 'ring') { for (const t of [0, 0.62]) for (const [i, f] of [784, 988, 1175].entries()) this.note(ctx, t + i * 0.11, f, 0.16, p * 0.8); return; }
+    if (what === 'deal') { this.note(ctx, 0, 660, 0.12, p); this.note(ctx, 0.1, 880, 0.24, p); return; }
+    if (what === 'fail') { this.note(ctx, 0, 392, 0.18, p * 0.9); this.note(ctx, 0.16, 294, 0.34, p * 0.9); return; }
+    // Монеты: короткие высокие ноты вразнобой и ясный конец.
+    for (let i = 0; i < 5; i++) this.note(ctx, i * 0.055 + Math.random() * 0.02, 2100 + Math.random() * 1500, 0.09, p * 0.35);
+    this.note(ctx, 0.3, 1047, 0.16, p); this.note(ctx, 0.42, 1319, 0.42, p);
+  }
+  private note(ctx: AudioContext, after: number, tone: number, long: number, power: number): void {
+    const t = ctx.currentTime + after, g = ctx.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(power, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0006, t + long);
+    g.connect(this.master);
+    for (const [k, share] of [[1, 1], [2.01, 0.28]] as const) { const o = ctx.createOscillator(), q = ctx.createGain(); o.type = 'sine'; o.frequency.value = tone * k; q.gain.value = share; o.connect(q).connect(g); o.start(t); o.stop(t + long + 0.02); }
+  }
+
+  /** Всё, что звучит вокруг игрока. */
+  private city(ctx: AudioContext, sim: Simulation, heading: number, dt: number): void {
+    const now = ctx.currentTime, { player, traffic, walker, clock } = sim, inside = sim.inCar, high = Math.max(0, 1 - sim.height / 130), cabin = (inside ? 0.45 : sim.craft ? 0.25 : 1) * high;
+    const set = (p: AudioParam, v: number, tau: number) => p.setTargetAtTime(v, now, tau);
+    // Пять ближайших машин.
+    const { near, who, voices } = this, rx = -Math.cos(heading), rz = Math.sin(heading);
+    near.fill(A.hear); who.fill(-1);
+    let busy = 0;
+    if (traffic) for (const c of traffic.cars) {
+      if (!c.on) continue;
+      const d = Math.hypot(c.x - player.x, c.z - player.z);
+      if (d < 180) busy += c.v / (30 + d);
+      if (c.horn <= 0) { if (c.id === this.lastHorn) this.lastHorn = -1; } else if (d < 90 && c.id !== this.lastHorn) { this.lastHorn = c.id; this.beep(ctx, 0.3 + (c.id % 3) * 0.12, (A.horn * cabin * 12) / (12 + d), c.id); }
+      if (d >= near[near.length - 1]!) continue;
+      let k = near.length - 1;
+      for (; k > 0 && near[k - 1]! > d; k--) { near[k] = near[k - 1]!; who[k] = who[k - 1]!; }
+      near[k] = d; who[k] = c.id;
+    }
+    // Голос остаётся за своей машиной, пока она среди ближайших.
+    for (const v of voices) if (v.id >= 0 && !who.includes(v.id)) v.id = -1;
+    for (let k = 0; k < who.length; k++) {
+      const id = who[k]!;
+      if (id < 0 || voices.some((v) => v.id === id)) continue;
+      const v = voices.find((q) => q.id < 0 && q.near < 0.02);
+      if (v) v.id = id;
+    }
+    for (const v of voices) {
+      let loud = 0;
+      if (v.id >= 0 && traffic) {
+        const c = traffic.cars[v.id]!, dx = c.x - player.x, dz = c.z - player.z, d = Math.hypot(dx, dz), fade = Math.max(0, 1 - d / A.hear);
+        loud = (fade * fade * 9) / (5 + d);
+        set(v.pan.pan, clamp((dx * rx + dz * rz) / (d + 4), -0.85, 0.85), 0.06);
+        set(v.road.gain, loud * smoothstep(1, 16, c.v) * A.pass * cabin, 0.08); set(v.tone.frequency, 420 + c.v * 38, 0.1);
+        set(v.motor.gain, loud * 0.55 * A.pass * cabin, 0.1); set(v.src.playbackRate, 0.75 + (c.v % 9) * 0.07, 0.15);
+      } else { set(v.road.gain, 0, 0.1); set(v.motor.gain, 0, 0.1); }
+      v.near += (loud - v.near) * Math.min(1, dt * 8);
+    }
+    set(this.klaxon.gain, sim.horn && !this.paused ? A.horn * 0.55 : 0, 0.015);
+    // Закись шипит короткими порциями.
+    if (sim.stunts?.burning && !this.paused && now > this.hiss) { this.hiss = now + 0.07; this.tick(ctx, 0.16, 5200, 0.16); }
+    set(this.hum.gain, A.hum * cabin * (0.35 + Math.min(1, busy * 0.35)), 0.5);
+    // Под крышей машины дождь глухо барабанит, на улице шумит.
+    set(this.rain.gain, sim.weather.rain * A.rain * (inside ? 0.8 : 1), 0.4); set(this.rainTone.frequency, inside ? 1500 : 5200, 0.2);
+    set(this.crickets.gain, sim.model.kind === 'city' ? clock.night * A.crickets * cabin * (Math.sin(now * 0.7) > -0.3 ? 1 : 0.15) : 0, 0.3);
+
+    // Сигнализация вскрытой машины: два тона по очереди.
+    const wail = sim.theft?.alarm ?? 0;
+    if (wail > 0 && !this.paused && now > this.wailAt) { this.wailAt = now + 0.46; this.beep(ctx, 0.2, A.horn * 0.5 * Math.min(1, wail / 2), Math.floor(now / 0.46) % 2 ? 4 : 1); }
+    const crash = Math.max(sim.bodies?.crash ?? 0, sim.parkedCars?.crash ?? 0);
+    if (crash > 1 && now - this.lastImpact > 0.12) { this.lastImpact = now; this.thud(clamp(crash / 11, 0.06, 0.8)); }
+    if (sim.bodies) sim.bodies.crash = 0;
+    if (sim.parkedCars) sim.parkedCars.crash = 0;
+    if (sim.onFoot !== this.wasOnFoot) { this.wasOnFoot = sim.onFoot; if (sim.mode !== 'fall') this.tick(ctx, 0.5, 240, 0.12); }
+    const s = Math.floor(walker.gait / Math.PI);
+    if (sim.onFoot && s !== this.stepped && walker.grounded && walker.speed > 0.4) this.tick(ctx, A.step * (0.45 + Math.min(1, walker.speed / 5)), 900 + Math.random() * 500, 0.06);
+    this.stepped = s;
+    if ((this.bird -= dt) < 0 && sim.model.kind === 'city') {
+      this.bird = 0.6 + Math.random() * 5;
+      if (clock.night < 0.3 && !this.paused) this.sing(ctx, A.birds * cabin * (0.3 + Math.random() * 0.7));
+    }
+  }
+  private lastHorn = -1;
+  private wailAt = 0;
+
+  private beep(ctx: AudioContext, long: number, power: number, id: number): void {
+    const now = ctx.currentTime, g = ctx.createGain(), base = 390 + (id % 5) * 24;
+    g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(power, now + 0.015); g.gain.setValueAtTime(power, now + long); g.gain.linearRampToValueAtTime(0, now + long + 0.05);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
+    g.connect(f).connect(this.master);
+    for (const k of [1, 1.26]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = base * k; o.connect(g); o.start(now); o.stop(now + long + 0.06); }
+  }
+  /** Короткий глухой щелчок: шаг, дверь. */
+  private tick(ctx: AudioContext, power: number, tone: number, long: number): void {
+    const now = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.noise; f.type = 'lowpass'; f.frequency.value = tone;
+    g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(power, now + 0.004); g.gain.exponentialRampToValueAtTime(0.0008, now + long);
+    s.connect(f).connect(g).connect(this.master); s.start(now, Math.random()); s.stop(now + long + 0.02);
+  }
+  private sing(ctx: AudioContext, power: number): void {
+    const start = ctx.currentTime, base = 2600 + Math.random() * 1700, n = 2 + Math.floor(Math.random() * 4), pan = ctx.createStereoPanner();
+    pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
+    for (let i = 0; i < n; i++) {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = start + i * 0.13;
+      o.frequency.setValueAtTime(base * (1 + Math.random() * 0.15), t); o.frequency.exponentialRampToValueAtTime(base * (0.8 + Math.random() * 0.5), t + 0.08);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(power, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0004, t + 0.1);
+      o.connect(g).connect(pan); o.start(t); o.stop(t + 0.11);
+    }
+  }
+
+  private thud(power: number): void {
+    const ctx = this.ctx!;
+    const now = ctx.currentTime;
+    const hit = ctx.createBufferSource();
+    hit.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(600 + power * 3200, now);
+    f.frequency.exponentialRampToValueAtTime(120, now + 0.3);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(power * A.impact, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18 + power * 0.25);
+    hit.connect(f).connect(g).connect(this.master);
+    hit.start(now, Math.random());
+    hit.stop(now + 0.5);
+    const low = ctx.createOscillator();
+    low.frequency.setValueAtTime(95, now);
+    low.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+    const lg = ctx.createGain();
+    lg.gain.setValueAtTime(power * A.impact, now);
+    lg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    low.connect(lg).connect(this.master);
+    low.start(now);
+    low.stop(now + 0.3);
+  }
+}
