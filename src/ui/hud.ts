@@ -150,6 +150,8 @@ export class Hud {
   }
 
   /** DOM трогаем, только если число изменилось. */
+  /** Пассажиру видна только скорость. */
+  ride(speed: number): void { const v = Math.round(speed * 3.6); if (v !== this.shownSpeed) this.speed.textContent = String((this.shownSpeed = v)); }
   update(car: Car): void {
     const v = Math.round(Math.abs(car.speed) * 3.6);
     if (v !== this.shownSpeed) this.speed.textContent = String((this.shownSpeed = v));

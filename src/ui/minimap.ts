@@ -175,7 +175,7 @@ export class Minimap {
   update(heading: number, dt: number): void {
     const { g, sim } = this, taxi = sim.taxi!, p = sim.player, { mode } = sim, { region } = this.city, up = mode === 'plane' || mode === 'heli' || mode === 'fall';
     this.frame++;
-    const want = up ? M.air.low + Math.min(1, sim.height / 900) * (M.air.high - M.air.low) : sim.inCar ? Math.min(1, sim.car.speed / 26) * (M.far - M.near) + M.near : M.near;
+    const want = up ? M.air.low + Math.min(1, sim.height / 900) * (M.air.high - M.air.low) : sim.inCar || sim.mode === 'ride' ? Math.min(1, (sim.host?.car ?? sim.car).speed / 26) * (M.far - M.near) + M.near : M.near;
     this.zoom += (want - this.zoom) * Math.min(1, dt * (up ? 1.6 : 0.8));
     // Через кадр: на глаз не отличить, а работы вдвое меньше.
     if (this.frame & 1 && this.drawnX < 1e8) return;
@@ -248,7 +248,7 @@ export class Minimap {
     const t = up ? null : taxi.target;
     if (t) this.mark(taxi.phase === 'ride' ? t.x : t.px, taxi.phase === 'ride' ? t.z : t.pz, k, inner, heading, SUN, 7, true);
     // Игрок: стрелка всегда в центре.
-    const yaw = mode === 'foot' ? sim.walker.yaw : sim.craft ? sim.craft.yaw : mode === 'fall' ? sim.chute!.yaw : mode === 'cabin' ? heading : sim.car.yaw, z = 7.5 * this.dpr;
+    const yaw = mode === 'foot' ? sim.walker.yaw : sim.craft ? sim.craft.yaw : mode === 'fall' ? sim.chute!.yaw : mode === 'cabin' ? heading : mode === 'ride' ? sim.host!.car.yaw : sim.car.yaw, z = 7.5 * this.dpr;
     g.save(); g.translate(c, c); g.rotate(-(yaw - heading));
     g.fillStyle = HOT; g.strokeStyle = '#10181f'; g.lineWidth = 2 * this.dpr; g.lineJoin = 'round';
     g.beginPath(); g.moveTo(0, -z * 1.15); g.lineTo(z * 0.8, z * 0.85); g.lineTo(0, z * 0.4); g.lineTo(-z * 0.8, z * 0.85); g.closePath();

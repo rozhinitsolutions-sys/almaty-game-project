@@ -1,10 +1,13 @@
 import { CONFIG } from '../config';
+import { CAR, HORN } from '../sim/friends';
 import type { Simulation } from '../sim/simulation';
 import type { Chime } from '../sim/taxi';
 import { clamp, smoothstep } from '../world/math';
 import { Radio } from './radio';
 import { ENGINE_LOOP_RPM, loopWeights, renderEngineLoop } from './synth';
 
+/** С этого номера голоса принадлежат друзьям. */
+const PALS = 1000;
 const A = CONFIG.audio;
 
 /** Чужая машина рядом: шорох шин и мотор, громче и правее или левее по положению. */
@@ -273,7 +276,7 @@ export class GameAudio {
 
   /** Всё, что звучит вокруг игрока. */
   private city(ctx: AudioContext, sim: Simulation, heading: number, dt: number): void {
-    const now = ctx.currentTime, { player, traffic, walker, clock } = sim, inside = sim.inCar, high = Math.max(0, 1 - sim.height / 130), cabin = (inside ? 0.45 : sim.craft ? 0.25 : 1) * high;
+    const now = ctx.currentTime, { player, traffic, walker, clock } = sim, inside = sim.inCar || sim.mode === 'ride', high = Math.max(0, 1 - sim.height / 130), cabin = (inside ? 0.45 : sim.craft ? 0.25 : 1) * high;
     const set = (p: AudioParam, v: number, tau: number) => p.setTargetAtTime(v, now, tau);
     // Пять ближайших машин.
     const { near, who, voices } = this, rx = -Math.cos(heading), rz = Math.sin(heading);
@@ -289,6 +292,15 @@ export class GameAudio {
       for (; k > 0 && near[k - 1]! > d; k--) { near[k] = near[k - 1]!; who[k] = who[k - 1]!; }
       near[k] = d; who[k] = c.id;
     }
+    // Машины друзей звучат теми же голосами: их номера идут после потока.
+    for (const f of sim.friends.list) {
+      const { pos, speed } = f.car, d = f.on ? Math.hypot(pos.x - player.x, pos.z - player.z) : Infinity, honk = f.on && f.mode === CAR && (f.state.flags & HORN) !== 0;
+      if (honk && d < 160 && now > this.friendHorn[f.slot]!) { this.friendHorn[f.slot] = now + 0.3; this.beep(ctx, 0.3, (A.horn * cabin * 12) / (12 + d), f.slot); }
+      if (d >= near[near.length - 1]! || (f.mode !== CAR && speed < 0.5)) continue;
+      let k = near.length - 1;
+      for (; k > 0 && near[k - 1]! > d; k--) { near[k] = near[k - 1]!; who[k] = who[k - 1]!; }
+      near[k] = d; who[k] = PALS + f.slot;
+    }
     // Голос остаётся за своей машиной, пока она среди ближайших.
     for (const v of voices) if (v.id >= 0 && !who.includes(v.id)) v.id = -1;
     for (let k = 0; k < who.length; k++) {
@@ -299,12 +311,13 @@ export class GameAudio {
     }
     for (const v of voices) {
       let loud = 0;
-      if (v.id >= 0 && traffic) {
-        const c = traffic.cars[v.id]!, dx = c.x - player.x, dz = c.z - player.z, d = Math.hypot(dx, dz), fade = Math.max(0, 1 - d / A.hear);
+      const pal = v.id >= PALS ? sim.friends.list[v.id - PALS]!.car : null, c = pal ? null : v.id >= 0 ? traffic?.cars[v.id] : null;
+      if (pal || c) {
+        const dx = (pal ? pal.pos.x : c!.x) - player.x, dz = (pal ? pal.pos.z : c!.z) - player.z, go = pal ? pal.speed : c!.v, d = Math.hypot(dx, dz), fade = Math.max(0, 1 - d / A.hear);
         loud = (fade * fade * 9) / (5 + d);
         set(v.pan.pan, clamp((dx * rx + dz * rz) / (d + 4), -0.85, 0.85), 0.06);
-        set(v.road.gain, loud * smoothstep(1, 16, c.v) * A.pass * cabin, 0.08); set(v.tone.frequency, 420 + c.v * 38, 0.1);
-        set(v.motor.gain, loud * 0.55 * A.pass * cabin, 0.1); set(v.src.playbackRate, 0.75 + (c.v % 9) * 0.07, 0.15);
+        set(v.road.gain, loud * smoothstep(1, 16, go) * A.pass * cabin, 0.08); set(v.tone.frequency, 420 + go * 38, 0.1);
+        set(v.motor.gain, loud * 0.55 * A.pass * cabin, 0.1); set(v.src.playbackRate, 0.75 + (go % 9) * 0.07, 0.15);
       } else { set(v.road.gain, 0, 0.1); set(v.motor.gain, 0, 0.1); }
       v.near += (loud - v.near) * Math.min(1, dt * 8);
     }
@@ -333,6 +346,7 @@ export class GameAudio {
     }
   }
   private lastHorn = -1;
+  private readonly friendHorn = new Float64Array(CONFIG.online.most);
   private wailAt = 0;
 
   private beep(ctx: AudioContext, long: number, power: number, id: number): void {

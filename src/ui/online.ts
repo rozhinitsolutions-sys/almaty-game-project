@@ -33,10 +33,12 @@ export class Online {
   private readonly talk = $('talk');
   private readonly party = $('party');
 
-  constructor(sim: Simulation, view: View, settings: Settings, say: (text: string, ms: number) => void, visit: (f: Friend) => void, race: (course: number) => void) {
+  constructor(sim: Simulation, view: View, settings: Settings, say: (text: string, ms: number) => void, visit: (f: Friend) => void, race: (course: number) => void, board: (f: Friend) => void) {
+    this.board = board;
     this.sim = sim; this.view = view; this.settings = settings; this.say = say; this.visit = visit;
-    this.mine = { t: 0, j: this.joined, name: '', woman: false, mode: CAR, car: 'cab', paint: 0, flags: 0, pose: new Float32Array(12), body: new Float32Array(8), said: 0, phrase: 0, best: 0, hours: 0, rain: 0, race: null };
+    this.mine = { t: 0, j: this.joined, name: '', woman: false, mode: CAR, car: 'cab', paint: 0, flags: 0, pose: new Float32Array(12), body: new Float32Array(8), said: 0, phrase: 0, best: 0, host: 0, seat: 0, hours: 0, rain: 0, race: null };
     if (sim.rally) sim.rally.me = this.joined;
+    sim.friends.me = this.joined;
     for (const f of sim.friends.list) {
       const root = document.createElement('div'), name = document.createElement('b'), text = document.createElement('span');
       root.style.setProperty('--c', O.colours[f.slot]!); root.append(text, name); root.hidden = true; $('tags').append(root);
@@ -73,7 +75,12 @@ export class Online {
     this.talk.dataset.kind = 'race'; this.talk.hidden = false;
   }
   private pick(i: number): void { this.talk.hidden = true; this.race(i); }
+  private readonly board: (f: Friend) => void;
+  /** Кто из друзей сидит в нашей машине. */
+  private readonly inside = new Set<number>();
   private readonly race: (course: number) => void;
+  /** Пассажир просит остановиться. */
+  halt(): void { this.speak(O.halt); }
   private speak(i: number): void { this.mine.said++; this.mine.phrase = i; this.talk.hidden = true; this.sentAt = 0; this.say(`Вы: ${O.phrases[i]!}`, 2200); }
 
   /** Каждый кадр. playing: игрок уже в городе, а не в меню старта. */
@@ -88,6 +95,11 @@ export class Online {
     if (playing && now - this.sentAt >= 1000 / O.rate - 2) this.tell(now);
     for (const n of friends.news) { if (!n.came) this.tags[n.friend.slot]!.root.hidden = true; else this.tags[n.friend.slot]!.said = n.friend.state.said; if (playing) this.say(n.came ? `${n.name || 'Друг'} теперь в городе` : `${n.name || 'Друг'} уехал из города`, 4000); this.listAt = 0; }
     friends.news.length = 0;
+    for (const f of friends.list) {
+      const now = f.on && f.riding && f.state.host === this.joined;
+      if (now === this.inside.has(f.slot)) continue;
+      if (now) { this.inside.add(f.slot); this.say(`${nameOf(f)} едет с вами`, 3500); } else { this.inside.delete(f.slot); if (f.on) this.say(`${nameOf(f)}: дальше пешком`, 3000); }
+    }
     // Время суток и дождь общие с тем, кто вошёл раньше.
     const lead = friends.leader(this.joined), { clock, weather } = sim;
     weather.shared = lead ? lead.rain : null;
@@ -106,7 +118,9 @@ export class Online {
     if (craft) { const { pos: p, rot: r } = craft; body[0] = p.x; body[1] = p.y; body[2] = p.z; body[3] = r.x; body[4] = r.y; body[5] = r.z; body[6] = r.w; body[7] = craft.rpm; }
     else if (s.mode === FALL) { const c = chute!; body[0] = c.pos.x; body[1] = c.pos.y; body[2] = c.pos.z; body[3] = c.yaw; body[4] = c.open; body[5] = c.dive; body[6] = c.bank; body[7] = c.swing; }
     else if (sim.mode === 'cabin') { const { pose: p } = sim.seat; body.fill(0); body[0] = p.x; body[1] = p.y; body[2] = p.z; body[3] = p.yaw; }
+    else if (sim.mode === 'ride') { const c = sim.host!.car; body.fill(0); body[0] = c.pos.x; body[1] = c.pos.y; body[2] = c.pos.z; body[3] = c.yaw; }
     else { const w = walker; body[0] = w.pos.x; body[1] = w.pos.y; body[2] = w.pos.z; body[3] = w.yaw; body[4] = w.gait; body[5] = w.speed; body[6] = w.fall; body[7] = w.grounded || w.down > 0 ? 0 : 1; }
+    s.host = sim.mode === 'ride' ? sim.host!.state.j : 0; s.seat = Math.max(0, sim.pew);
     s.race = sim.rally?.wire ?? null;
     s.best = sim.race?.best?.time ?? 0; s.hours = 0; s.rain = 0; s.t = 0;
     // Стоим на месте — напоминаем о себе раз в секунду, а не пятнадцать.
@@ -125,16 +139,18 @@ export class Online {
       if (!f.on) continue;
       const { x, y, z } = f.at, d = Math.hypot(x - eye.x, y - eye.y, z - eye.z), name = nameOf(f);
       if (f.state.said !== t.said) { t.said = f.state.said; t.until = now + O.talk * 1000; t.text.textContent = O.phrases[f.state.phrase]!; if (d > 60 || !view.onScreen(x, y, z, at)) this.say(`${name}: ${O.phrases[f.state.phrase]!}`, 4500); }
-      const { spec } = f.car, seen = d < O.label && view.onScreen(x, y + tagUp(f.mode, spec.roof - spec.rideHeight) + 0.35, z, at);
+      const { spec } = f.car, seen = d < O.label && view.onScreen(x, y + tagUp(f.riding ? CAR : f.mode, spec.roof - spec.rideHeight) + 0.35 + (f.riding ? 0.3 + 0.35 * f.state.seat : 0), z, at);
       t.root.hidden = !seen;
       if (!seen) continue;
       t.text.hidden = now > t.until;
-      const line = f.away ? `${name}, отошёл` : d > 40 ? `${name}, ${farText(d)}` : name;
+      const line = f.riding ? name : f.away ? `${name}, отошёл` : d > 40 ? `${name}, ${farText(d)}` : name;
       if (line !== t.shown) { t.shown = line; t.name.textContent = line; }
       t.root.style.transform = `translate(-50%, -100%) translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`;
     }
   }
 
+  /** Можно ли сесть к нему прямо из меню. */
+  private seats(f: Friend): boolean { return !f.away && f.mode === CAR && this.sim.host !== f && this.sim.friends.room(f) >= 0; }
   /** Строка сверху, список в меню и на экране старта. */
   private list(playing: boolean): void {
     const { sim, party } = this, { player } = sim, there = sim.friends.list.filter((f) => f.on), far = (f: Friend): number => Math.hypot(f.at.x - player.x, f.at.z - player.z);
@@ -147,17 +163,18 @@ export class Online {
     $('online-note').textContent = there.length ? '' : this.wire!.live ? 'Пока вы здесь одни. Друг появится сам, когда откроет эту же ссылку. Пригласить: кнопка Share над игрой, роль Commenter.' : 'Подключаемся…';
     const ul = $('online-list');
     // Список обновляется, пока меню открыто, но кнопку под курсором не подменяем.
-    const key = there.map((f) => `${f.id}${nameOf(f)}${f.away}${f.state.best}${farText(far(f))}`).join();
+    const key = there.map((f) => `${f.id}${nameOf(f)}${f.away}${f.state.best}${farText(far(f))}${this.seats(f)}`).join();
     if (ul.dataset.key === key) return;
     ul.dataset.key = key;
     while (ul.children.length > there.length) ul.lastElementChild!.remove();
     there.forEach((f, i) => {
       let li = ul.children[i] as HTMLLIElement | undefined;
-      if (!li) { li = document.createElement('li'); const b = document.createElement('button'); b.type = 'button'; b.textContent = 'К нему'; li.append(document.createElement('span'), b); ul.append(li); }
+      if (!li) { li = document.createElement('li'); const b = document.createElement('button'); b.type = 'button'; b.textContent = 'К нему'; li.append(document.createElement('span'), b); ul.append(li); const c = document.createElement('button'); c.type = 'button'; c.textContent = 'Сесть к другу'; li.append(c); }
       li.style.setProperty('--c', O.colours[f.slot]!);
       li.firstElementChild!.textContent = `${nameOf(f)}, ${f.away ? 'отошёл' : farText(far(f))}${f.state.best ? `. Круг на Медеу ${lap(f.state.best)}` : ''}`;
-      (li.lastElementChild as HTMLButtonElement).textContent = 'Перейти к другу';
-      (li.lastElementChild as HTMLButtonElement).onclick = () => this.visit(f);
+      const go = li.children[1] as HTMLButtonElement, sit = li.children[2] as HTMLButtonElement;
+      go.textContent = 'Перейти к другу'; go.onclick = () => this.visit(f);
+      sit.hidden = !this.seats(f); sit.onclick = () => this.board(f);
     });
   }
 }

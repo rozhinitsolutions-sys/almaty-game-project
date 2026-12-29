@@ -17,6 +17,9 @@ export type CameraMode = 'near' | 'far' | 'hood';
 const MODES: readonly CameraMode[] = ['near', 'far', 'hood'];
 
 /** Камера преследования: отстаёт при разгоне, смотрит в сторону движения, расширяет угол на скорости. Пешком идёт за плечом. */
+/** За чем едет камера: своя машина или машина друга. */
+type Followed = Pick<Car, 'pos' | 'yaw' | 'speed' | 'vx' | 'driftAngle' | 'grounded' | 'spec'> & { readonly wheels: readonly { readonly loose: boolean }[] };
+
 export class ChaseCamera {
   readonly camera = new THREE.PerspectiveCamera(C.fov, 1, 0.12, CONFIG.render.far);
   mode: CameraMode = 'near';
@@ -58,7 +61,7 @@ export class ChaseCamera {
 
   kick(strength: number): void { this.shake = Math.min(0.5, Math.max(this.shake, strength)); }
 
-  snap(car: Car): void {
+  snap(car: Followed): void {
     this.onFoot = this.free = false; this.camera.up.set(0, 1, 0);
     this.yaw = car.yaw;
     this.y = car.pos.y;
@@ -97,7 +100,8 @@ export class ChaseCamera {
   /** За сколько секунд камера перелетает. */
   private span = 0.55;
 
-  update(car: Car, pos: THREE.Vector3, quat: THREE.Quaternion, dt: number): void {
+  /** eye: глаза пассажира, если смотрим из салона. */
+  update(car: Followed, pos: THREE.Vector3, quat: THREE.Quaternion, dt: number, eye: THREE.Vector3 | null = null): void {
     const cam = this.camera;
     this.tick(dt);
     if (this.idle > C.mouseReturnDelay && car.speed > 3) {
@@ -111,7 +115,7 @@ export class ChaseCamera {
 
     if (this.mode === 'hood') {
       this.tmp.set(0, car.spec.look.hood[0], car.spec.look.hood[1]).applyQuaternion(quat);
-      cam.position.copy(pos).add(this.tmp);
+      if (eye) cam.position.copy(eye); else cam.position.copy(pos).add(this.tmp);
       this.look.set(Math.sin(this.orbitYaw), -0.04 - this.orbitPitch * 0.6, Math.cos(this.orbitYaw)).applyQuaternion(quat).multiplyScalar(20).add(cam.position);
     } else {
       // Половина угла заноса: видно и бок машины, и куда она едет.

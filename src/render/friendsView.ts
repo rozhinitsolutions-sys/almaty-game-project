@@ -57,7 +57,11 @@ export class FriendsView {
     return b.craft;
   }
 
-  update(alpha: number, dt: number, night: number, eye: THREE.Vector3, glows: Glows, light: StreetLight | null): void {
+  /** Машина друга на экране, если она уже собрана. */
+  carOf(f: Friend): CarView | null { const b = this.bodies[f.slot]!; return b.car && b.ready === f.car.spec.look.shape ? b.car : null; }
+
+  /** own, me: наша машина и когда мы вошли — друзья могут сидеть и у нас. */
+  update(alpha: number, dt: number, night: number, eye: THREE.Vector3, glows: Glows, light: StreetLight | null, own: CarView, me: number, friends: Friends): void {
     for (const b of this.bodies) {
       const { friend: f, guest: g } = b;
       g.on = false;
@@ -74,13 +78,14 @@ export class FriendsView {
           b.car.door(-1, 0, !inside, dt);
         }
       }
+      if (f.riding) { this.lift(b, -1); continue; }
       const { now, was } = f;
       g.x = was[0]! + (now[0]! - was[0]!) * alpha; g.y = was[1]! + (now[1]! - was[1]!) * alpha; g.z = was[2]! + (now[2]! - was[2]!) * alpha;
       const far = inside ? !seen : Math.hypot(g.x - eye.x, g.z - eye.z) > (f.mode === FOOT ? 400 : 3000);
       const craft = f.mode === FOOT || inside ? this.lift(b, -1) : this.lift(b, f.mode);
       if (craft) craft.visible = !far;
       if (far) continue;
-      g.on = true; g.steer = 0;
+      g.on = true; g.steer = 0; g.calm = false;
       if (inside) { g.kind = 'seat'; g.steer = car.steerAngle / car.spec.steer.maxAngle; b.car!.driverSeat(g.seat, g.sitting); continue; }
       if (f.mode === PLANE || f.mode === HELI) {
         this.p.set(g.x, g.y, g.z); this.q.set(was[3]!, was[4]!, was[5]!, was[6]!).slerp(this.q2.set(now[3]!, now[4]!, now[5]!, now[6]!), alpha);
@@ -100,6 +105,13 @@ export class FriendsView {
         continue;
       }
       g.kind = 'walk'; g.gait = mix(4); g.speed = now[5]!; g.fall = mix(6); g.air = mix(7);
+    }
+    // Пассажиры: после всех машин, чтобы сидеть в уже сдвинутых.
+    for (const { friend: f, guest: g } of this.bodies) {
+      if (!f.on || !f.riding) continue;
+      const { host, seat } = f.state, driver = host === me ? null : friends.driver(host), car = host === me ? own : driver ? this.carOf(driver) : null;
+      if (!car || !car.group.visible) continue;
+      g.on = true; g.kind = 'seat'; g.steer = 0; g.calm = true; car.pew(seat, g.seat, g.sitting);
     }
   }
 }

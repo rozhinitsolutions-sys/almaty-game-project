@@ -263,7 +263,7 @@ export class View {
   /** Камера сразу встаёт на место, без перелёта. */
   snap(): void {
     const { sim, chase } = this;
-    if (sim.onFoot) chase.snapWalk(sim.walker); else if (sim.craft) chase.snapPlane(sim.craft); else if (sim.inCar) chase.snap(sim.car);
+    if (sim.onFoot) chase.snapWalk(sim.walker); else if (sim.craft) chase.snapPlane(sim.craft); else if (sim.inCar) chase.snap(sim.car); else if (sim.mode === 'ride') chase.snap(sim.host!.car);
   }
   /** За меню старта: камера висит над городом и медленно поворачивается к горам. */
   scenic = false;
@@ -372,6 +372,8 @@ export class View {
     setSeason(s); this.fall.set(s); this.trees?.season();
   }
   private scout = 0;
+  private readonly eye = new THREE.Vector3();
+  private readonly spin = new THREE.Quaternion();
   private step(): void { this.traffic?.step(); this.crowd.step(); }
 
   update(alpha: number, dt: number): void {
@@ -425,7 +427,10 @@ export class View {
       this.airlift?.update(dt, night, camera.position, glows);
       if (sim.mode === 'heli') { this.heli.seat(this.crowd.cabin); this.crowd.hideHero = cockpit; }
     }
-    this.friends.update(alpha, dt, night, camera.position, glows, this.street);
+    this.friends.update(alpha, dt, night, camera.position, glows, this.street, this.car, sim.friends.me, sim.friends);
+    const lift = sim.mode === 'ride' ? this.friends.carOf(sim.host!) : null;
+    this.crowd.riding = lift !== null && chase.mode !== 'hood';
+    if (lift) { const m = this.crowd.cabin, up = this.crowd.sitting - 0.1; lift.pew(sim.pew, m, this.crowd.sitting); this.eye.set(m[3]! + m[1]! * up + m[2]! * -0.08, m[7]! + m[5]! * up + m[6]! * -0.08, m[11]! + m[9]! * up + m[10]! * -0.08); }
     if (sim.stunts?.burning) this.car.flames(glows, dt);
     this.landmarks?.park?.update(camera.position, alpha, night, glows);
     if (sim.mode === 'cabin') this.crowd.hideHero = sim.fair?.on === 'coaster' && this.chase.mode === 'hood';
@@ -437,6 +442,7 @@ export class View {
     else if (sim.mode === 'heli') { focus.copy(this.heli!.position); chase.fly(sim.heli!, focus, this.heli!.quaternion, dt, CONFIG.camera.heli); }
     else if (sim.mode === 'cabin') { focus.copy(this.crowd.hero); const { fair } = sim; if (fair?.on === 'coaster') chase.coast(focus, this.landmarks!.park!.quat, fair.pose.yaw, fair.v, dt); else chase.ride(focus, dt); }
     else if (sim.mode === 'fall') { focus.copy(this.crowd.hero); chase.sky(sim.chute!, focus, dt); }
+    else if (sim.mode === 'ride') { const { pos, prevPos, rot } = sim.host!.car; if (lift) focus.copy(lift.position); else focus.set(prevPos.x + (pos.x - prevPos.x) * alpha, prevPos.y + (pos.y - prevPos.y) * alpha, prevPos.z + (pos.z - prevPos.z) * alpha); chase.update(sim.host!.car, focus, lift ? lift.quaternion : this.spin.set(rot.x, rot.y, rot.z, rot.w), dt, lift ? this.eye : null); }
     else { focus.copy(this.car.position); chase.update(sim.car, focus, this.car.quaternion, dt); }
     this.traffic?.update(alpha, camera, night, glows, this.street!);
     const c = camera.position;

@@ -17,7 +17,7 @@ import { CableRide } from './cable';
 import { Stunts } from './stunts';
 import { Fairground } from './fairground';
 import { Career } from './career';
-import { Friends } from './friends';
+import { CAR, type Friend, Friends, type Puppet, seatsOf } from './friends';
 import { Guide, type Place } from './guide';
 import { Police } from './police';
 import { Tour } from './tour';
@@ -34,9 +34,9 @@ import { clamp, wrapAngle } from '../world/math';
 import { emptyWalk, Walker, type WalkInput } from './walker';
 
 /** Что вышло из нажатия E: у машины, у самолёта и в воздухе. */
-export type DoorResult = 'steal' | 'own' | 'order' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar';
+export type DoorResult = 'steal' | 'own' | 'order' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar' | 'ride' | 'ask';
 /** Чем сейчас управляет игрок. fall: свободное падение и полёт под куполом. */
-export type Mode = 'car' | 'foot' | 'plane' | 'heli' | 'fall' | 'cabin';
+export type Mode = 'car' | 'foot' | 'plane' | 'heli' | 'fall' | 'cabin' | 'ride';
 
 /** Всё, что происходит с фиксированным шагом. Не знает ни о рендере, ни о браузере. */
 export class Simulation {
@@ -84,6 +84,11 @@ export class Simulation {
   /** Чем герой едет в режиме cabin: место, курс, прошлое место. */
   get seat(): { pose: { x: number; y: number; z: number; yaw: number }; prev: { x: number; y: number; z: number } } { return this.fair?.on ? this.fair : this.cable!; }
   mode: Mode = 'car';
+  /** Режим ride: в чьей машине едем и на каком месте. */
+  host: Friend | null = null;
+  pew = 0;
+  /** Высадили без нашей просьбы: друг вышел, ушёл или место занято. Интерфейс читает и сбрасывает. */
+  dropped = false;
   /** Самолёт и парашют есть там, где есть земля всего города. */
   readonly plane: Plane | null = null;
   readonly chute: Chute | null = null;
@@ -180,7 +185,7 @@ export class Simulation {
   private readonly ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 
   /** Где сейчас игрок. */
-  get player(): { x: number; y: number; z: number } { return this.mode === 'car' ? this.car.pos : this.mode === 'foot' ? this.walker.pos : this.mode === 'plane' ? this.plane!.pos : this.mode === 'heli' ? this.heli!.pos : this.mode === 'cabin' ? this.seat.pose : this.chute!.pos; }
+  get player(): { x: number; y: number; z: number } { return this.mode === 'car' ? this.car.pos : this.mode === 'foot' ? this.walker.pos : this.mode === 'plane' ? this.plane!.pos : this.mode === 'heli' ? this.heli!.pos : this.mode === 'cabin' ? this.seat.pose : this.mode === 'ride' ? this.host!.car.pos : this.chute!.pos; }
   /** Высота над землёй: на земле ноль. */
   get height(): number { return this.mode === 'plane' ? this.plane!.height : this.mode === 'heli' ? this.heli!.height : this.mode === 'fall' ? this.chute!.height : 0; }
   /** Самолёт или вертолёт, которым сейчас управляет игрок. */
@@ -198,7 +203,7 @@ export class Simulation {
       if (street || (mode === 'fall' && high < CONFIG.chute.prepare)) this.model.update(p.x, p.z, dt); else this.model.nextBlock(p.x, p.z);
       if (!aloft || high < 90) this.physics.stream(p.x, p.z);
       const vel = this.onFoot ? walker.vel : car.vel;
-      this.waiting = !aloft && mode !== 'cabin' && !this.physics.solid(p.x + vel.x * 0.1, p.z + vel.z * 0.1);
+      this.waiting = !aloft && mode !== 'cabin' && mode !== 'ride' && !this.physics.solid(p.x + vel.x * 0.1, p.z + vel.z * 0.1);
       if (this.waiting) return;
     }
     this.clock.update(dt);
@@ -244,6 +249,7 @@ export class Simulation {
     this.theft?.before(p.x, p.z);
     this.weather.update(dt); this.road();
     this.friends.step(p.x, p.z, car.pos);
+    if (mode === 'ride') this.rideAlong();
     this.physics.world.step();
     if (!this.carAsleep) car.afterStep();
     this.police?.after(); this.theft?.after();
@@ -254,7 +260,7 @@ export class Simulation {
     this.errands();
     this.propPrev.set(this.propCurr);
     this.readProps();
-    if (aloft || mode === 'cabin') return;
+    if (aloft || mode === 'cabin' || mode === 'ride') return;
     if (this.outside(p.x, p.z)) { this.leftMap = true; this.recover(); }
     else if (p.y < this.model.heightAt(p.x, p.z, p.y) - 6) this.recover();
     else this.wade(p, dt);
@@ -283,7 +289,7 @@ export class Simulation {
   private patrol(p: { x: number; z: number }): void {
     const { police, car, walker, race, model } = this;
     if (!police) return;
-    const aloft = this.craft !== null || this.mode === 'fall' || this.mode === 'cabin';
+    const aloft = this.craft !== null || this.mode === 'fall' || this.mode === 'cabin' || this.mode === 'ride';
     police.step(this.inCar && !this.lawless && !(race?.on ?? false) && !(this.rally?.on ?? false) && (model as City).inside(p.x, p.z), p.x, p.z, this.inCar ? car.speed : Math.hypot(walker.vel.x, walker.vel.z), aloft, this.eye);
   }
   private errands(): void {
@@ -599,8 +605,11 @@ export class Simulation {
     if (this.mode === 'fall') { if (this.chute!.opening) return 'busy'; this.chute!.pull(); return 'chute'; }
     if (this.mode === 'cabin' && this.fair?.on) { this.fair.hurry(); return 'hurry'; }
     if (this.mode === 'cabin') { this.cable!.fast = !this.cable!.fast; return 'hurry'; }
+    if (this.mode === 'ride') { if (this.host!.car.speed > CONFIG.online.board) return 'ask'; return this.alongside(false) ? 'out' : 'blocked'; }
     if (this.onFoot) {
       if (walker.down > 0) return 'busy';
+      const pal = this.pal();
+      if (pal) return this.ride(pal) ? 'ride' : 'order';
       if (this.atEdge()) return this.leap();
       const k = this.cable && this.carDistance() > CONFIG.walker.reach ? this.cable.station(walker.pos) : -1;
       if (k >= 0) { if (this.cable!.waiting) { this.cable!.cancel(); return 'busy'; } this.cable!.call(k); return 'queue'; }
@@ -635,6 +644,45 @@ export class Simulation {
     return this.stepOut() ? 'out' : 'blocked';
   }
 
+  /** Друг, к которому можно сесть прямо сейчас: его машина рядом, почти стоит и ближе нашей. */
+  pal(): Friend | null {
+    const { walker, friends } = this;
+    let best = Math.min(CONFIG.walker.reach, this.carDistance()), found: Friend | null = null;
+    for (const f of friends.list) {
+      if (!f.on || f.away || f.mode !== CAR || f.car.speed > CONFIG.online.board) continue;
+      const { pos, yaw, spec } = f.car, d = gapTo(walker.pos, pos.x, pos.z, yaw, spec.halfSize.x, spec.halfSize.z);
+      if (d < best && Math.abs(pos.y - walker.pos.y) < 2.5 && friends.room(f) >= 0) { best = d; found = f; }
+    }
+    return found;
+  }
+  /** Сесть к другу. false: свой заказ ещё не закончен, друг не за рулём или мест нет. */
+  ride(f: Friend): boolean {
+    const { taxi, friends, walker } = this, seat = f.on && !f.away && f.mode === CAR ? friends.room(f) : -1;
+    if (seat < 0 || (taxi && taxi.phase !== 'free' && taxi.phase !== 'done')) return false;
+    this.race?.stop(); this.leaving = 0;
+    if (this.onFoot) walker.leave();
+    this.host = f; this.pew = seat; this.mode = 'ride';
+    return true;
+  }
+  /** Шаг пассажира: друг вышел или пропал — выходим и мы. */
+  private rideAlong(): void {
+    const { friends, traffic } = this, f = this.host!, { pos, speed } = f.car;
+    // Двое сели на одно место: уступает тот, кто вошёл в игру позже.
+    const clash = f.on && friends.list.some((q) => q.on && q.riding && q.state.host === f.state.j && q.state.seat === this.pew && q.state.j < friends.me);
+    if (clash) this.pew = friends.room(f);
+    if (!f.on || f.away || f.mode !== CAR || this.pew < 0 || this.pew >= seatsOf(f.car.spec)) { this.dropped = true; this.alongside(true); return; }
+    // Поток у каждого свой: чужая для друга машина не должна проехать сквозь него.
+    if (speed > 3) traffic?.clear(pos.x, pos.z, CONFIG.online.way);
+  }
+  /** Выйти у машины друга. sure: выйти обязательно, даже если рядом стены. */
+  private alongside(sure: boolean): boolean {
+    const f = this.host!, { car, body } = f, { walker, model, pose } = this;
+    let done = this.stepOut(car, body, this.pew === 2 ? 1 : -1);
+    if (!done && sure) { model.nearestRoadPose(car.pos.x, car.pos.z, car.yaw, pose); this.mode = 'foot'; walker.place(pose.x, pose.y + 0.05, pose.z, pose.yaw); done = true; }
+    if (done) this.host = null;
+    return done;
+  }
+
   /** К какой машине герой сейчас дотянется: car — та, на которой ездил, own — своя, steal — чужая. */
   reachable(): '' | 'car' | 'own' | 'steal' {
     const { theft, walker } = this, reach = CONFIG.walker.reach, mine = this.carDistance(), home = theft?.spareGap(walker.pos) ?? Infinity;
@@ -649,13 +697,13 @@ export class Simulation {
   }
 
   /** Встаёт у водительской двери, а если там стена — с другой стороны. */
-  stepOut(): boolean {
-    const { car, walker, model } = this;
-    const s = Math.sin(car.yaw), c = Math.cos(car.yaw), side = car.spec.halfSize.x + CONFIG.walker.radius + 0.22, end = car.spec.halfSize.z + CONFIG.walker.radius + 0.25;
+  stepOut(car: Car | Puppet = this.car, body: RAPIER.RigidBody | null = this.car.body, first = 1): boolean {
+    const { walker, model } = this;
+    const s = Math.sin(car.yaw), c = Math.cos(car.yaw), side = (car.spec.halfSize.x + CONFIG.walker.radius + 0.22) * first, end = car.spec.halfSize.z + CONFIG.walker.radius + 0.25;
     for (const [along, left] of [[-0.15, side], [-0.15, -side], [-1.1, side], [-1.1, -side], [-end, 0], [end, 0]] as const) {
       const x = car.pos.x + s * along + c * left, z = car.pos.z + c * along - s * left;
       const y = model.heightAt(x, z, car.pos.y) + KERB + 0.03;
-      if (!walker.fits(x, y, z, car.body)) continue;
+      if (!walker.fits(x, y, z, body ?? this.car.body)) continue;
       this.onFoot = true;
       walker.place(x, y, z, car.yaw);
       return true;
@@ -668,7 +716,7 @@ export class Simulation {
     const { car, walker } = this;
     if (this.mode === 'plane') { this.parkPlane(); return; }
     if (this.mode === 'heli') { this.parkHeli(); this.heli!.running = true; return; }
-    if (this.mode === 'fall' || this.mode === 'cabin') return;
+    if (this.mode === 'fall' || this.mode === 'cabin' || this.mode === 'ride') return;
     this.leaving = 0;
     // Пешком всегда зовут свою машину.
     if (this.onFoot) this.theft?.recall();
@@ -691,7 +739,7 @@ export class Simulation {
     this.leaving = 0; this.cable?.cancel(); this.fair?.cancel(); this.race?.stop(); this.guide?.stop(); this.police?.reset(); this.tour?.stop(); this.airlift?.stop();
     if (this.rally && !this.rally.moving) this.rally.stop();
     if (this.onFoot) walker.leave();
-    this.mode = 'car';
+    this.mode = 'car'; this.host = null;
     this.parkPlane(); this.parkHeli(); this.theft?.reset(); this.stunts?.reset();
     if (this.carAsleep) { this.carAsleep = false; car.body.setEnabled(true); }
     this.traffic?.clear(at.x, at.z, 7);

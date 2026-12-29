@@ -27,6 +27,8 @@ export interface FriendState {
   said: number; phrase: number;
   /** Лучший круг на Медеу, с. 0 — нет. */
   best: number;
+  /** Едет пассажиром: когда вошёл в игру водитель (его j) и место. 0 — не едет. */
+  host: number; seat: number;
   hours: number; rain: number;
   /** Общая гонка: где в ней этот игрок. */
   race: RallyInfo | null;
@@ -56,13 +58,14 @@ export function parseState(raw: unknown): FriendState | null {
   if (car === null) return null;
   return {
     t: r.t, j: num(r.j, 0, 1e14, 1e14), name: cleanName(r.n), woman: r.h === 1, mode, car, paint: Math.floor(num(r.p, 0, 0xffffff, 0x777777)), flags: Math.floor(num(r.f, 0, 63, 0)), pose, body,
-    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y),
+    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y),
   };
 }
 const short = (a: Float32Array, from: number): number[] => Array.from(a, (v, i) => Math.round(v * (i >= from && i < from + 4 ? 1e4 : 100)) / (i >= from && i < from + 4 ? 1e4 : 100));
 /** То же в коротком виде для отправки. */
 export function packState(s: FriendState): Record<string, unknown> {
   const out: Record<string, unknown> = { v: VERSION, t: Math.round(s.t), j: s.j, n: s.name, h: s.woman ? 1 : 0, m: s.mode, c: s.car, p: s.paint, f: s.flags, k: short(s.pose, 3), s: s.said, q: s.phrase, l: Math.round(s.best * 100) / 100, w: Math.round(s.hours * 1000) / 1000, r: Math.round(s.rain * 100) / 100 };
+  if (s.host) { out.u = s.host; out.d = s.seat; }
   if (s.race) Object.assign(out, packRally(s.race));
   if (s.mode !== CAR) out.b = short(s.body, 3);
   return out;
@@ -75,10 +78,13 @@ export class Puppet {
   spec: CarSpec = CONFIG.cars.cab;
   readonly pos: V3 = { x: 0, y: -500, z: 0 }; readonly prevPos: V3 = { x: 0, y: -500, z: 0 }; readonly vel: V3 = { x: 0, y: 0, z: 0 };
   readonly rot: Q4 = { x: 0, y: 0, z: 0, w: 1 }; readonly prevRot: Q4 = { x: 0, y: 0, z: 0, w: 1 };
-  readonly wheels = [true, true, false, false].map((front) => ({ lx: 0, lz: 0, front, drop: 0.3, spin: 0 }));
+  readonly wheels = [true, true, false, false].map((front) => ({ lx: 0, lz: 0, front, drop: 0.3, spin: 0, loose: false }));
   roll = 0; pitch = 0; steerAngle = 0; brake = 0; handbrake = false; reversing = false; grounded = true;
   get yaw(): number { const { x, y, z, w } = this.rot; return Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)); }
   get speed(): number { return Math.hypot(this.vel.x, this.vel.y, this.vel.z); }
+  /** Скорость вдоль кузова и занос: по ним едет камера пассажира. */
+  get vx(): number { const { yaw } = this; return this.vel.x * Math.sin(yaw) + this.vel.z * Math.cos(yaw); }
+  readonly driftAngle = 0;
   fit(spec: CarSpec): void {
     this.spec = spec;
     this.wheels.forEach((w, i) => { w.lx = i % 2 ? -spec.halfTrack : spec.halfTrack; w.lz = w.front ? spec.cgToFront : -spec.cgToRear; w.drop = 0.1 + spec.rideHeight - spec.wheelRadius; });
@@ -99,6 +105,8 @@ export class Friend {
   mode = CAR;
   /** Давно молчит: вкладка свёрнута или пропала связь. */
   away = false;
+  /** Сидит в чьей-то машине. */
+  get riding(): boolean { return this.mode === FOOT && this.state.host > 0; }
   /** Место друга для меток и карты. */
   readonly at: V3 = { x: 0, y: 0, z: 0 };
   /** Сквозь него пока можно проехать: появился прямо на нас. */
@@ -189,6 +197,9 @@ function spinTo(out: Q4, q: Float32Array, a: number, b: number, k: number): void
   out.x /= l; out.y /= l; out.z /= l; out.w /= l;
 }
 
+/** Сколько пассажиров помещается: у спорткара одно место рядом. */
+export const seatsOf = (spec: CarSpec): number => (spec.look.shape === 'coupe' ? 1 : 3);
+
 /** Друзья в одном городе с игроком. Каждый считает свою машину сам, остальные показывают её с небольшой задержкой. */
 export class Friends {
   readonly list: readonly Friend[] = Array.from({ length: O.most }, (_, i) => new Friend(i));
@@ -237,6 +248,16 @@ export class Friends {
     f.body.setEnabled(false);
   }
 
+  /** Когда вошли мы сами: так пассажиры узнают нашу машину. */
+  me = 0;
+  /** Кто за рулём этой машины. */
+  driver(j: number): Friend | null { for (const f of this.list) if (f.on && f.state.j === j) return f; return null; }
+  /** Свободное место у друга: 0 рядом с водителем, 1 и 2 сзади. −1 — мест нет. */
+  room(f: Friend): number {
+    for (let k = 0; k < seatsOf(f.car.spec); k++) if (!this.list.some((q) => q.on && q !== f && q.riding && q.state.host === f.state.j && q.state.seat === k)) return k;
+    return -1;
+  }
+
   private lastX = 0; private lastZ = 0;
   /** До шага физики. x, z — где игрок; mine — его машина. */
   step(x: number, z: number, mine: V3): void {
@@ -261,8 +282,13 @@ export class Friends {
       }
       if (near && !f.away) {
         o.on = true; o.y = pos.y; o.x = pos.x; o.z = pos.z; o.yaw = car.yaw; o.hx = spec.halfSize.x; o.hz = spec.halfSize.z; o.vx = vel.x; o.vz = vel.z;
-        if (f.mode === FOOT) { w.on = true; w.x = f.now[0]!; w.y = f.now[1]!; w.z = f.now[2]!; w.yaw = f.now[3]!; w.vx = (f.now[0]! - f.was[0]!) / STEP; w.vz = (f.now[2]! - f.was[2]!) / STEP; }
+        if (f.mode === FOOT && !f.riding) { w.on = true; w.x = f.now[0]!; w.y = f.now[1]!; w.z = f.now[2]!; w.yaw = f.now[3]!; w.vx = (f.now[0]! - f.was[0]!) / STEP; w.vz = (f.now[2]! - f.was[2]!) / STEP; }
       }
+    }
+    // Пассажир там же, где машина, которая его везёт: своё положение он узнаёт с опозданием.
+    for (const f of this.list) if (f.on && f.riding) {
+      const at = f.state.host === this.me ? mine : this.driver(f.state.host)?.car.pos;
+      if (at) { f.at.x = at.x; f.at.y = at.y; f.at.z = at.z; }
     }
   }
 

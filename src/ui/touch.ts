@@ -8,7 +8,7 @@ const DRIVE: Key[] = [{ id: 'gas', text: 'Газ', title: 'Газ', hold: 'gas',
 const AIR: Key[] = [{ id: 'up', text: 'Выше', title: 'Прибавить газ, вверх', hold: 'gas', big: true }, { id: 'down', text: 'Ниже', title: 'Убавить газ, вниз', hold: 'brake', big: true }, { id: 'left', text: '⟲', title: 'Повернуть налево', hold: 'left' }, { id: 'right', text: '⟳', title: 'Повернуть направо', hold: 'right' }, { id: 'stop', text: 'Стоп', title: 'Остановиться', hold: 'stop' }];
 const SETS: Record<Mode, Key[]> = {
   car: DRIVE, heli: AIR, plane: [...AIR, { id: 'gear', text: 'Шасси', title: 'Шасси', act: 'gear' }, { id: 'flaps', text: 'Закрылки', title: 'Закрылки', act: 'flaps' }],
-  foot: [{ id: 'jump', text: 'Прыжок', title: 'Прыжок', hold: 'stop', big: true }], fall: [], cabin: [{ id: 'free', text: 'Быстрее', title: 'Отпустить тормоз', hold: 'gas', big: true }, { id: 'slow', text: 'Тише', title: 'Притормозить', hold: 'brake', big: true }],
+  foot: [{ id: 'jump', text: 'Прыжок', title: 'Прыжок', hold: 'stop', big: true }], fall: [], ride: [], cabin: [{ id: 'free', text: 'Быстрее', title: 'Отпустить тормоз', hold: 'gas', big: true }, { id: 'slow', text: 'Тише', title: 'Притормозить', hold: 'brake', big: true }],
 };
 const TOP: Key[] = [{ id: 'menu', text: 'Меню', title: 'Меню', act: 'menu' }, { id: 'cam', text: 'Камера', title: 'Сменить камеру', act: 'camera' }, { id: 'back', text: 'На дорогу', title: 'Вернуть на дорогу или подогнать машину', act: 'recover' }];
 

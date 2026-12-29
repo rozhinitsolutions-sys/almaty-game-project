@@ -21,7 +21,7 @@ const empty = (): FlowMesh => ({ position: [], normal: [], info: [], index: [] }
 const PART = 120;
 
 /** Русла кусками: бетонное дно ступенями, наклонные откосы, вода и водосливы. */
-export function buildRivers(list: readonly RiverData[], ground: Height): RiverPart[] {
+export function buildRivers(list: readonly RiverData[], ground: Height, streets: readonly Street[] = []): RiverPart[] {
   const out: RiverPart[] = [];
   for (const { p, doors } of list) {
     const n = p.length / 4, at = [0];
@@ -79,9 +79,47 @@ export function buildRivers(list: readonly RiverData[], ground: Height): RiverPa
       const roof = Math.min(ground(lx, lz), ground(rx, rz)) + KERB - 0.62;
       quad(part.bed, FLOW.dark, P(-1, y - 0.1), P(1, y - 0.1), P(1, roof), P(-1, roof), [0, 0, w, 0, w, 1, 0, 1]);
       quad(part.bed, FLOW.concrete, P(-1, roof, 1.6), P(1, roof, 1.6), P(1, roof + 0.62, 1.6), P(-1, roof + 0.62, 1.6), [0, 0, w, 0, w, 0.6, 0, 0.6]);
+      if (!onStreet(streets, lx, lz, rx, rz)) parapet(quad, part.bed, [lx - ux * 0.25, ground(lx, lz) + KERB, lz - uz * 0.25], [rx + ux * 0.25, ground(rx, rz) + KERB, rz + uz * 0.25], nx / 0.14, nz / 0.14);
     }
   }
   return out;
+}
+interface Street { line: readonly number[]; width: number }
+/** Лежит ли край русла на проезжей части: там ограду не ставим. */
+export function onStreet(streets: readonly Street[], ax: number, az: number, bx: number, bz: number): boolean {
+  const w = Math.hypot(bx - ax, bz - az), x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), z0 = Math.min(az, bz), z1 = Math.max(az, bz);
+  for (const { line: p, width } of streets) for (let i = 2; i < p.length; i += 2) {
+    const px = p[i - 2]!, pz = p[i - 1]!, qx = p[i]!, qz = p[i + 1]!, h = width / 2;
+    if (Math.max(px, qx) + h < x0 || Math.min(px, qx) - h > x1 || Math.max(pz, qz) + h < z0 || Math.min(pz, qz) - h > z1) continue;
+    const dx = qx - px, dz = qz - pz, l = dx * dx + dz * dz || 1;
+    for (let k = -0.25; k <= w + 0.25; k += 0.5) {
+      const x = ax + ((bx - ax) * k) / w, z = az + ((bz - az) * k) / w, t = Math.max(0, Math.min(1, ((x - px) * dx + (z - pz) * dz) / l));
+      if (Math.hypot(px + dx * t - x, pz + dz * t - z) < h - 0.25) return true;
+    }
+  }
+  return false;
+}
+type Quad = (m: FlowMesh, kind: number, a: V, b: V, c: V, d: V, uv: readonly number[]) => void;
+/** Ограда моста: бетонный цоколь, столбики, два бруса. От a до b по краю улицы, (nx, nz) смотрит на реку. */
+export const PARAPET = { height: 1.05, step: 2.6 } as const;
+function parapet(quad: Quad, m: FlowMesh, a: V, b: V, nx: number, nz: number): void {
+  const w = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.max(1, Math.round(w / PARAPET.step));
+  /** Брус: вдоль от s до t, м; поперёк от o0 до o1 к реке; по высоте от y0 до y1 над улицей. */
+  const box = (s: number, t: number, o0: number, o1: number, y0: number, y1: number, caps = true): void => {
+    const q = (u: number, o: number, y: number): V => { const k = u / w; return [a[0] + (b[0] - a[0]) * k + nx * o, a[1] + (b[1] - a[1]) * k + y, a[2] + (b[2] - a[2]) * k + nz * o]; };
+    const h = y1 - y0, d = o1 - o0;
+    quad(m, FLOW.concrete, q(s, o1, y0), q(t, o1, y0), q(t, o1, y1), q(s, o1, y1), [s, 0, t, 0, t, h, s, h]);
+    quad(m, FLOW.concrete, q(t, o0, y0), q(s, o0, y0), q(s, o0, y1), q(t, o0, y1), [t, 0, s, 0, s, h, t, h]);
+    quad(m, FLOW.concrete, q(s, o1, y1), q(t, o1, y1), q(t, o0, y1), q(s, o0, y1), [s, 0, t, 0, t, d, s, d]);
+    if (y0 > 0.1) quad(m, FLOW.concrete, q(s, o0, y0), q(t, o0, y0), q(t, o1, y0), q(s, o1, y0), [s, 0, t, 0, t, d, s, d]);
+    if (!caps) return;
+    quad(m, FLOW.concrete, q(s, o0, y0), q(s, o1, y0), q(s, o1, y1), q(s, o0, y1), [0, 0, d, 0, d, h, 0, h]);
+    quad(m, FLOW.concrete, q(t, o1, y0), q(t, o0, y0), q(t, o0, y1), q(t, o1, y1), [0, 0, d, 0, d, h, 0, h]);
+  };
+  box(0, w, -0.03, 0.25, -0.35, 0.24);
+  for (let i = 0; i <= n; i++) { const c = Math.min(w - 0.15, Math.max(0.15, (i / n) * w)); box(c - 0.13, c + 0.13, -0.01, 0.23, 0.24, PARAPET.height + 0.05); }
+  box(0, w, 0.02, 0.2, PARAPET.height - 0.17, PARAPET.height, false);
+  box(0, w, 0.06, 0.16, 0.52, 0.62, false);
 }
 function nearest(list: readonly RiverPart[], x: number, z: number): RiverPart | undefined { let b: RiverPart | undefined, d = Infinity; for (const q of list) { const e = Math.hypot(q.x - x, q.z - z) - q.r * 0.5; if (e < d) { d = e; b = q; } } return b; }
 

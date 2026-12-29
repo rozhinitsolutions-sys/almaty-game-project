@@ -7,7 +7,7 @@ import { Simulation } from '../src/sim/simulation';
 import { createTestground } from '../src/world/testground';
 
 const STEP = CONFIG.sim.step, idle = emptyInput(), O = CONFIG.online;
-const state = (over: Partial<FriendState> = {}): FriendState => ({ t: 1000, j: 5, name: 'Аня', woman: true, mode: CAR, car: 'sport', paint: 0x336699, flags: 0, pose: Float32Array.of(10, 1, 20, 0, 0, 0, 1, 0, 0, 0, 0, 0), body: new Float32Array(8), said: 0, phrase: 0, best: 0, hours: 12, rain: 0, race: null, ...over });
+const state = (over: Partial<FriendState> = {}): FriendState => ({ t: 1000, j: 5, name: 'Аня', woman: true, mode: CAR, car: 'sport', paint: 0x336699, flags: 0, pose: Float32Array.of(10, 1, 20, 0, 0, 0, 1, 0, 0, 0, 0, 0), body: new Float32Array(8), said: 0, phrase: 0, best: 0, host: 0, seat: 0, hours: 12, rain: 0, race: null, ...over });
 /** Как по сети: через JSON. */
 const wire = (s: FriendState): unknown => JSON.parse(JSON.stringify(packState(s)));
 
@@ -68,5 +68,44 @@ describe('друзья по сети', () => {
     for (let i = 0; i < O.most + 3; i++) f.hear(`p${i}`, wire(state({ j: 100 - i, hours: i })), 1000);
     expect(f.count).toBe(O.most);
     expect(f.leader(1000)!.hours).toBe(O.most - 1); expect(f.leader(1)).toBeNull();
+  });
+
+  it('к другу садятся пассажиром, едут с ним и выходят, а место двоим не достаётся', () => {
+    const sim = new Simulation(createTestground()), { car, friends: f, walker } = sim;
+    f.me = 900;
+    for (let i = 0; i < 60; i++) sim.step(idle);
+    const at = { ...car.pos }; let now = 1000, z = at.z, v = 0, mode = CAR;
+    const run = (steps: number): void => { for (let i = 0; i < steps; i++) { now += STEP * 1000; z += v * STEP; if (i % 4 === 0) f.hear('a', wire(state({ t: now, j: 5, mode, car: 'cab', pose: Float32Array.of(at.x + 6, at.y, z, 0, 0, 0, 1, 0, 0, v, 0, 0), body: Float32Array.of(at.x + 7.5, at.y, z, 0, 0, 0, 0, 0) })), now); f.sync(now); sim.step(idle); } };
+    run(60);
+    expect(sim.door()).toBe('out');
+    // Далеко от машины друга — своя ближе.
+    expect(sim.pal()).toBeNull();
+    walker.place(at.x + 4, at.y, z, 0); run(20);
+    const pal = sim.pal()!;
+    expect(pal.state.name).toBe('Аня'); expect(sim.door()).toBe('ride'); expect(sim.mode).toBe('ride'); expect(sim.pew).toBe(0);
+    v = 15; run(240);
+    expect(sim.player.z - at.z).toBeGreaterThan(50); expect(Math.hypot(car.pos.x - at.x, car.pos.z - at.z)).toBeLessThan(1);
+    expect(sim.door()).toBe('ask'); expect(sim.mode).toBe('ride');
+    // Подруга вошла раньше и сидит на том же месте: мы пересаживаемся назад.
+    const guest = (seat: number, j = 7): void => f.hear('c', wire(state({ t: (now += 1), j, mode: FOOT, host: 5, seat, body: Float32Array.of(0, 0, 0, 0, 0, 0, 0, 0) })), now);
+    guest(0); run(20); guest(0); run(4);
+    expect(sim.mode).toBe('ride'); expect(sim.pew).toBe(1);
+    const c = f.list[1]!; expect(c.riding).toBe(true); expect(Math.hypot(c.at.x - pal.car.pos.x, c.at.z - pal.car.pos.z)).toBeLessThan(1);
+    expect(f.obstacles[c.slot * 2 + 1]!.on).toBe(false);
+    v = 0; run(60);
+    expect(sim.door()).toBe('out'); expect(sim.onFoot).toBe(true); expect(sim.host).toBeNull();
+    expect(Math.hypot(walker.pos.x - pal.car.pos.x, walker.pos.z - pal.car.pos.z)).toBeLessThan(2.5);
+    // Водитель вышел сам: пассажира тоже высаживают.
+    run(10); expect(sim.door()).toBe('ride'); mode = FOOT; run(40);
+    expect(sim.onFoot).toBe(true); expect(sim.dropped).toBe(true);
+    // И когда он ушёл из игры.
+    mode = CAR; run(40); expect(sim.ride(pal)).toBe(true); f.leave(pal); sim.step(idle); expect(sim.onFoot).toBe(true);
+  });
+
+  it('пассажир ни у кого не едет сам: чужой мусор в поле водителя не проходит', () => {
+    const good = wire(state({ mode: FOOT, host: 12, seat: 2 })) as Record<string, unknown>;
+    expect(parseState(good)!.host).toBe(12); expect(parseState(good)!.seat).toBe(2);
+    expect(parseState({ ...good, u: 'x', d: 99 })!.host).toBe(0); expect(parseState({ ...good, d: 99 })!.seat).toBe(2);
+    expect(parseState({ ...(wire(state()) as object), u: 12 })!.host).toBe(0);
   });
 });

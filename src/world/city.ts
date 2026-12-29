@@ -122,7 +122,7 @@ export class City implements WorldModel {
     this.decks = new Decks(files.index.decks ?? [], (x, z) => gridHeight(files.grid, x, z));
     this.deckParts = [...this.decks.build((w) => laneCount(w, true)), ...(files.index.foot ?? []).map(footPart)];
     const terrain = (x: number, z: number): number => gridHeight(files.grid, x, z);
-    this.riverParts = buildRivers(files.index.rivers ?? [], terrain); this.lakes = new Lakes(files.index.lakes ?? [], terrain);
+    this.riverParts = buildRivers(files.index.rivers ?? [], terrain, files.index.graph.edges); this.lakes = new Lakes(files.index.lakes ?? [], terrain);
     const { index } = files, b = metres(index.detail);
     this.bounds = { x0: b.x0 + 3, z0: b.z0 + 3, x1: b.x1 - 3, z1: b.z1 - 3 };
     const s = index.spawn;

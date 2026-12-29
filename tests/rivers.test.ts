@@ -3,7 +3,7 @@ import { emptyInput } from '../src/sim/car';
 import { initPhysics } from '../src/sim/physics';
 import { Simulation } from '../src/sim/simulation';
 import type { City } from '../src/world/city';
-import { wet, type RiverData } from '../src/world/rivers';
+import { onStreet, PARAPET, wet, type RiverData } from '../src/world/rivers';
 import { loadTestCity } from './helpers/city';
 
 let city: City;
@@ -45,6 +45,20 @@ describe('Реки и озёра', () => {
     for (let i = 0; i < 400 && !said; i++) { sim.step(emptyInput()); said = sim.soaked; }
     expect(said).toBe(true); expect(wet(l, car.pos.x, car.pos.z)).toBe(false); expect(car.pos.y).toBeGreaterThan(l.y);
   }, 30_000);
+  it('на мостах через реки есть ограда, и она не стоит на проезжей части', () => {
+    const t0 = performance.now(), off: string[] = []; let fences = 0;
+    for (const { name, doors } of city.files.index.rivers) for (let i = 0; i < doors.length; i += 5) {
+      const [lx, lz, rx, rz] = doors.slice(i, i + 4) as [number, number, number, number], w = Math.hypot(rx - lx, rz - lz);
+      if (w < 0.6 || w > 60) continue;
+      if (onStreet(city.files.index.graph.edges, lx, lz, rx, rz)) off.push(`${name} ${lx.toFixed(0)},${lz.toFixed(0)} ширина ${w.toFixed(0)}`); else fences++;
+    }
+    console.log(`оград ${fences}, без ограды у проезжей части ${off.length}: ${off.join('; ')} (${(performance.now() - t0).toFixed(0)} мс)`);
+    expect(fences).toBeGreaterThan(300); expect(off.length).toBeLessThan(12);
+    // Ограда стоит на улице: у высокого края моста есть бетон на метр выше земли.
+    let tall = 0;
+    for (const q of city.riverParts) for (let i = 0; i < q.bed.position.length; i += 3) { const x = q.bed.position[i]! + q.x, z = q.bed.position[i + 2]! + q.z; if (q.bed.position[i + 1]! > city.terrainAt(x, z) + PARAPET.height) tall++; }
+    expect(tall).toBeGreaterThan(fences * 4);
+  });
   it('машина, упавшая в русло Есентая, стоит на его дне', async () => {
     const sim = new Simulation(city), { car } = sim, { p } = named(/Есентай/).sort((a, b) => b.p.length - a.p.length)[0]!;
     let i = 0;

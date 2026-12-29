@@ -17,7 +17,7 @@ class Player {
   constructor(sim: Simulation, j: number, skew: number, name: string, top: number) { this.sim = sim; this.j = j; this.skew = skew; this.name = name; sim.rally!.me = j; this.bot = new Cabby(sim, top); }
   state(now: number): unknown {
     const { car } = this.sim, { pos: p, rot: r, vel: v } = car;
-    const s: FriendState = { t: now + this.skew, j: this.j, name: this.name, woman: false, mode: CAR, car: 'cab', paint: 1, flags: 0, pose: Float32Array.of(p.x, p.y, p.z, r.x, r.y, r.z, r.w, v.x, v.y, v.z, 0, 0), body: new Float32Array(8), said: 0, phrase: 0, best: 0, hours: 12, rain: 0, race: this.sim.rally!.wire };
+    const s: FriendState = { t: now + this.skew, j: this.j, name: this.name, woman: false, mode: CAR, car: 'cab', paint: 1, flags: 0, pose: Float32Array.of(p.x, p.y, p.z, r.x, r.y, r.z, r.w, v.x, v.y, v.z, 0, 0), body: new Float32Array(8), said: 0, phrase: 0, best: 0, host: 0, seat: 0, hours: 12, rain: 0, race: this.sim.rally!.wire };
     return JSON.parse(JSON.stringify(packState(s)));
   }
 }

@@ -118,7 +118,7 @@ export class Game {
       bench: () => { void this.bench(); },
       close: () => { this.paused = false; if (this.intro || this.probe) return; this.audio.paused = false; this.audio.unlock(); this.input.grab(); },
     });
-    this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course));
+    this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course), (f) => { this.hud.toggleMenu(); void this.boardFriend(f); });
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
     if (sim.career && sim.taxi) this.shop = new ShopUi(sim.career, sim.taxi.purse, () => { sim.taxi!.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
     this.stats = { backend: view.backend, fps: 0, frameMs: 0, worstMs: 0, simMs: 0, calls: 0, triangles: 0, scale: 1, tiles: 0, tier: 0 };
@@ -187,6 +187,21 @@ export class Game {
     model.nearestRoadPose(f.at.x - Math.sin(yaw) * 11, f.at.z - Math.cos(yaw) * 11, yaw, pose);
     hud.say('Едем к другу', 2500);
     await this.move(pose);
+  }
+  /** Сесть к другу из меню: где бы он ни ехал. */
+  private async boardFriend(f: Friend): Promise<void> {
+    const { sim, hud } = this, { model } = sim;
+    if (model.kind !== 'city' || !f.on || this.setting) return;
+    const why = this.tied();
+    if (why) { hud.say(why, 3500); return; }
+    hud.say('Садимся к другу', 2500);
+    this.setting = true;
+    try { await Promise.all([model.ensure(f.at.x, f.at.z, 420), model.ensureBlocks(f.at.x, f.at.z, 500)]); } catch (e) { console.warn('Место догрузится на ходу', e); }
+    this.setting = false;
+    if (this.stopped) return;
+    const { craft, mode } = sim;
+    if (craft || mode === 'fall' || mode === 'cabin') sim.restart(sim.car.pos.y > -100 ? { x: sim.car.pos.x, y: sim.car.pos.y, z: sim.car.pos.z, yaw: sim.car.yaw } : undefined, true);
+    if (sim.ride(f)) this.look(); else hud.say('Сесть не получилось: мест нет или друг вышел из машины', 3500);
   }
   private readonly touch: Touch | null = null;
   /** Время друга из ссылки-вызова, с. */
@@ -405,7 +420,7 @@ export class Game {
     }
     view.update(this.acc / STEP, dt);
     document.body.classList.toggle('cockpit', sim.craft !== null && view.chase.inCockpit);
-    if (sim.mode === 'plane') this.hud.flight(sim.plane!); else if (sim.mode === 'heli') this.hud.hover(sim.heli!); else if (sim.mode === 'fall') this.hud.falling(sim.chute!); else this.hud.update(sim.car);
+    if (sim.mode === 'plane') this.hud.flight(sim.plane!); else if (sim.mode === 'heli') this.hud.hover(sim.heli!); else if (sim.mode === 'fall') this.hud.falling(sim.chute!); else if (sim.mode === 'ride') this.hud.ride(sim.host!.car.speed); else this.hud.update(sim.car);
     this.hud.offer(this.offer());
     this.errands();
     const { stunts } = sim;
@@ -425,7 +440,7 @@ export class Game {
       // Стоящему подсказки тоже не нужны вечно.
       this.moved += dt * 0.25;
       // В полёте клавиш больше: подсказки висят дольше.
-      if ((sim.onFoot ? sim.walker.speed : sim.inCar ? sim.car.speed : sim.craft ? sim.craft.speed : 9) > (sim.onFoot ? 0.5 : 4)) this.moved += sim.craft ? dt * 0.17 : dt;
+      if ((sim.onFoot ? sim.walker.speed : sim.inCar ? sim.car.speed : sim.craft ? sim.craft.speed : sim.mode === 'ride' ? 0 : 9) > (sim.onFoot ? 0.5 : 4)) this.moved += sim.craft ? dt * 0.17 : dt;
       if (this.moved >= 6) this.hud.hideHints();
     }
   }
@@ -438,7 +453,10 @@ export class Game {
     if (sim.mode === 'fall') return sim.chute!.opening ? '' : 'раскрыть парашют';
     if (sim.mode === 'cabin' && sim.fair?.on) return sim.fair.on === 'coaster' && !sim.fair.climbing ? '' : sim.fair.fast ? 'ехать спокойно' : 'ехать быстрее';
     if (sim.mode === 'cabin') return sim.cable!.fast ? 'ехать спокойно' : 'ехать быстрее';
+    if (sim.mode === 'ride') return sim.host!.car.speed > CONFIG.online.board ? 'попросить остановиться' : 'выйти';
     if (!sim.onFoot || sim.walker.down > 0) return '';
+    const pal = sim.pal();
+    if (pal) return `сесть к другу: ${nameOf(pal)}`;
     if (sim.atEdge()) return 'прыгнуть с крылом';
     if (sim.cable && sim.carDistance() > CONFIG.walker.reach) { const k = sim.cable.station(sim.walker.pos); if (k >= 0) return sim.cable.waiting ? 'не ждать кабинку' : k ? 'сесть в кабинку вниз' : 'сесть в кабинку на Кок-Тобе'; }
     const fun = sim.carDistance() > CONFIG.walker.reach ? sim.fair?.near(sim.walker.pos) : '';
@@ -689,6 +707,7 @@ export class Game {
     if (fair?.on === 'coaster' && fair.time < 1) this.once('sled', 'W: отпустить тормоз, S: притормозить, V: вид глазами', 6000);
     if (fair?.done) { this.hud.say(fair.done === 'coaster' ? `Круг за ${clock(fair.time)}, разогнались до ${Math.round(fair.top * 3.6)} км/ч` : 'Круг на колесе закончен', 5000); fair.done = ''; }
     if (sim.arrived >= 0) { this.hud.say(sim.arrived ? (sim.cable!.way.spec.name === 'Кок-Тобе' ? 'Кок-Тобе. Смотровая внизу по лестнице, с помоста можно прыгнуть' : sim.cable!.way.spec.name) : 'Нижняя станция. R подгонит машину', 6000); sim.arrived = -1; }
+    if (sim.dropped) { sim.dropped = false; this.hud.say('Приехали: дальше пешком. R подгонит вашу машину', 5000); }
     if (sim.soaked) { sim.soaked = false; this.look(); this.hud.say('Здесь глубоко. Вас вернули на дорогу'); }
     if (sim.leftMap) { sim.leftMap = false; this.look(); this.hud.say('Дальше города пока нет'); }
     if (sim.model.kind !== 'city') return;
@@ -713,6 +732,7 @@ export class Game {
     else if (r === 'braking') hud.say('Тормозим, чтобы выйти');
     else if (r === 'rolling') hud.say('Сначала остановитесь: держите пробел');
     else if (r === 'queue') hud.say('Кабинка подходит');
+    else if (r === 'ask') this.online.halt();
     else if (r === 'soar') hud.say('A и D: поворот, W: быстрее, S: тормоз. Город прямо под вами', 6000);
     else if (r === 'low') hud.say('Слишком низко: купол не успеет раскрыться');
   }
@@ -757,7 +777,7 @@ export class Game {
 
   private recovered(): void {
     const { sim } = this, far = sim.onFoot && sim.model.kind === 'city' && !sim.model.inside(sim.player.x, sim.player.z);
-    if (sim.mode === 'fall') return;
+    if (sim.mode === 'fall' || sim.mode === 'ride') return;
     sim.recover();
     if (sim.onFoot && !far) this.hud.say('Машина ждёт на ближайшей дороге'); else this.look();
   }

@@ -9,13 +9,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c3d3df; col
 #time { font-variant-numeric: tabular-nums; }
 body:is([data-mode="walk"], [data-mode="cabin"]) :is(#dash .line, #dash .track, #radio) { display: none; }
 #hints li { display: none; }
-body[data-mode="walk"] #hints .walk, body[data-mode="drive"] #hints .drive, body[data-mode="plane"] #hints .plane, body[data-mode="heli"] #hints .heli, body[data-mode="fall"] #hints .fall, body[data-mode="cabin"] #hints .cabin { display: list-item; }
+body[data-mode="walk"] #hints .walk, body[data-mode="drive"] #hints .drive, body[data-mode="plane"] #hints .plane, body[data-mode="heli"] #hints .heli, body[data-mode="fall"] #hints .fall, body[data-mode="cabin"] #hints .cabin, body[data-mode="ride"] #hints .ride { display: list-item; }
 /* В воздухе вместо передачи и заказов: высота, подъём, рычаг газа. */
 #dash .line.air, #dash .plane-only, #warn { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#dash .air) { display: flex; }
 body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#gear, #taxi, #turn, #speech, #radio) { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"]) #dash .plane-only, body:is([data-mode="plane"], [data-mode="heli"]) #warn { display: block; }
 body[data-mode="fall"] #dash .track { display: none; }
+body[data-mode="ride"] :is(#gear, #dash .track, #turn, #radio) { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"]) #prompt { bottom: 188px; }
 @media (max-width: 1200px) { body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) #prompt { bottom: 246px; } }
 /* В кабине скорость, высота и газ видны на приборах. */
@@ -110,7 +111,7 @@ kbd { display: inline-block; min-width: 26px; margin-right: 4px; padding: 1px 7p
 #ph-facts { margin: 12px 0; }
 #ph-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #ffffff1a; font-size: 15px; }
 #ph-facts dd { margin: 0; font-weight: 600; white-space: nowrap; }
-body[data-mode="walk"] #phone:has(#job[hidden]) { display: none; }
+body:is([data-mode="walk"], [data-mode="ride"]) #phone:has(#job[hidden]) { display: none; }
 #mood { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; color: #c6d0d6; }
 #mood div { height: 6px; border-radius: 3px; background: #ffffff1f; overflow: hidden; }
 #mood i.good { background: #8fd18a; }

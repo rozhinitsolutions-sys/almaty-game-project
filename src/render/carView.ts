@@ -162,6 +162,16 @@ export class CarView {
     const e = this.m.compose(this.position, this.quaternion, ONE).multiply(this.m2.makeRotationFromEuler(this.shell.rotation)).elements;
     for (let r = 0; r < 3; r++) { out[r * 4] = e[r]!; out[r * 4 + 1] = e[r + 4]!; out[r * 4 + 2] = e[r + 8]!; out[r * 4 + 3] = e[r]! * x + e[r + 4]! * y + e[r + 8]! * z + e[r + 12]!; }
   }
+  /** Где сидит друг: 0 рядом с водителем, 1 сзади справа, 2 сзади слева. */
+  pew(k: number, out: Float32Array, sitting: number): void {
+    const { look } = this.car.spec;
+    if (look.shape === 'coupe') { this.seat(-1, out); return; }
+    if (k) { this.seat(k === 1 ? -1 : 1, out); if (look.seat[0] < 0 && k === 2) this.shift(out, -2 * look.seat[0]); return; }
+    const g = this.suit.driver.geometry;
+    this.driverSeat(out, sitting);
+    this.shift(out, -(g.boundingBox!.min.x + g.boundingBox!.max.x) - 2 * this.suit.driver.position.x);
+  }
+  private shift(m: Float32Array, x: number): void { m[3]! += m[0]! * x; m[7]! += m[4]! * x; m[11]! += m[8]! * x; }
   /** Дверь: side 1 слева, open 0..1. Пассажирская важнее; своя хлопает, когда водитель выходит или садится. */
   door(side: number, open: number, empty: boolean, dt: number): void {
     const { gate, suit } = this, { shape, leaf } = suit;
