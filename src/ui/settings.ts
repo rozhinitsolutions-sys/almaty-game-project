@@ -1,5 +1,6 @@
 import type { CONFIG } from '../config';
 import { cleanName } from '../sim/friends';
+import { cleanWear, type HeroId } from '../world/wardrobe';
 import type { Quality } from '../render/view';
 import type { Daylight } from '../render/sky';
 import type { Clock } from '../sim/clock';
@@ -8,9 +9,9 @@ import type { WeatherMode } from '../sim/weather';
 import type { FlyMode } from '../sim/plane';
 
 export type CrowdSize = keyof typeof CONFIG.render.crowds;
-export interface Settings { /** Имя для друзей. */ name: string; hero: keyof typeof CONFIG.heroes; fpsLimit: 30 | 60; quality: Quality; shadows: 'full' | 'simple'; grass: 'on' | 'off'; crowd: CrowdSize; volume: number; time: Clock['mode']; orders: 'on' | 'off'; flight: FlyMode; pitch: 'stick' | 'plain'; air: Daylight['air']; season: Season; weather: WeatherMode; law: 'on' | 'off'; /** Громкость радио в машине. */ radio: number; station: number }
+export interface Settings { /** Имя для друзей. */ name: string; hero: HeroId; /** Во что одет каждый герой: номер из src/world/wardrobe.ts. */ wear: Record<HeroId, number>; fpsLimit: 30 | 60; quality: Quality; shadows: 'full' | 'simple'; grass: 'on' | 'off'; crowd: CrowdSize; volume: number; time: Clock['mode']; orders: 'on' | 'off'; flight: FlyMode; pitch: 'stick' | 'plain'; air: Daylight['air']; season: Season; weather: WeatherMode; law: 'on' | 'off'; /** Громкость радио в машине. */ radio: number; station: number }
 const KEY = 'almaty.settings.v1';
-const DEFAULTS: Settings = { name: '', hero: 'man', fpsLimit: 60, quality: 'auto', shadows: 'full', grass: 'on', crowd: 'full', volume: 1, time: 'flow', orders: 'on', flight: 'arcade', pitch: 'stick', air: 'flow', season: 'summer', weather: 'flow', law: 'on', radio: 0.6, station: 0 };
+const DEFAULTS: Settings = { name: '', hero: 'man', wear: { man: 0, woman: 0 }, fpsLimit: 60, quality: 'auto', shadows: 'full', grass: 'on', crowd: 'full', volume: 1, time: 'flow', orders: 'on', flight: 'arcade', pitch: 'stick', air: 'flow', season: 'summer', weather: 'flow', law: 'on', radio: 0.6, station: 0 };
 
 export function loadSettings(): Settings {
   try {
@@ -18,6 +19,7 @@ export function loadSettings(): Settings {
     return {
       name: cleanName(raw.name),
       hero: raw.hero === 'woman' ? 'woman' : 'man',
+      wear: { man: cleanWear('man', raw.wear?.man), woman: cleanWear('woman', raw.wear?.woman) },
       fpsLimit: raw.fpsLimit === 30 ? 30 : 60,
       quality: raw.quality === 'high' || raw.quality === 'medium' || raw.quality === 'low' ? raw.quality : 'auto',
       shadows: raw.shadows === 'simple' ? 'simple' : 'full',
@@ -36,7 +38,7 @@ export function loadSettings(): Settings {
       time: raw.time === 'day' || raw.time === 'night' ? raw.time : 'flow',
     };
   } catch {
-    return { ...DEFAULTS };
+    return { ...DEFAULTS, wear: { ...DEFAULTS.wear } };
   }
 }
 

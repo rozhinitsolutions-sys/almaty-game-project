@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { CONFIG } from '../config';
 import { BONES, PART, type PeopleMeta } from '../world/bones';
 import type { PackedMesh } from '../world/models';
+import { STEP, wardrobe, type HeroId } from '../world/wardrobe';
 import { wrapAngle } from '../world/math';
 import type { Simulation } from '../sim/simulation';
 import { Humans, outfit, type Outfit } from './humans';
@@ -9,8 +10,7 @@ import { emptyStance, poseMatrices, type SkyStance } from './pose';
 import { Umbrellas } from './umbrellas';
 
 /** Друг по сети: что с ним сейчас. Заполняет FriendsView. */
-export interface Guest { on: boolean; hero: HeroId; kind: 'walk' | 'seat' | 'sky'; x: number; y: number; z: number; yaw: number; gait: number; speed: number; fall: number; air: number; steer: number; readonly seat: Float32Array; readonly sky: SkyStance; sitting: number; worn: HeroId | null; /** Пассажир: руки не на руле. */ calm: boolean }
-type HeroId = keyof typeof CONFIG.heroes;
+export interface Guest { on: boolean; hero: HeroId; kind: 'walk' | 'seat' | 'sky'; x: number; y: number; z: number; yaw: number; gait: number; speed: number; fall: number; air: number; steer: number; readonly seat: Float32Array; readonly sky: SkyStance; sitting: number; wear: number; worn: number; /** Пассажир: руки не на руле. */ calm: boolean }
 const STRIDE = 5, HAND = 10;
 /** Прохожие и герой. */
 export class CrowdView {
@@ -45,15 +45,18 @@ export class CrowdView {
   private shiftT = 0;
   private rider = -1;
   private readonly heroRow: number;
-  /** Герои на выбор и тот, за кого играют. */
-  private readonly heroes: Record<HeroId, Outfit>;
+  /** За кого играют и во что он одет. */
   private heroLook: Outfit;
+  private readonly guestLooks: Outfit[] = [];
   /** Кресло водителя: заполняет вид машины. steer — поворот руля, −1..1. */
+  /** Камера в глазах водителя: головы не видно, кисти лежат на руле. */
+  inside = false;
+  readonly grip = new Float32Array(6);
   readonly wheel = new Float32Array(12);
   steer = 0; driving = false;
   /** Сколько от таза до макушки у сидящего героя, м. */
   sitting = 0.8;
-  readonly guests: readonly Guest[] = Array.from({ length: CONFIG.online.most }, () => ({ on: false, calm: false, hero: 'man' as HeroId, kind: 'walk' as const, x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, air: 0, steer: 0, seat: new Float32Array(12), sky: { open: 0, dive: 0, bank: 0, swing: 0, brake: 0 }, sitting: 0.8, worn: null }));
+  readonly guests: readonly Guest[] = Array.from({ length: CONFIG.online.most }, () => ({ on: false, calm: false, hero: 'man' as HeroId, kind: 'walk' as const, x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, air: 0, steer: 0, seat: new Float32Array(12), sky: { open: 0, dive: 0, bank: 0, swing: 0, brake: 0 }, sitting: 0.8, wear: 0, worn: -1 }));
   private readonly was = new Float32Array(3);
   private readonly now = new Float32Array(3);
   private time = 0;
@@ -68,21 +71,21 @@ export class CrowdView {
     this.prev = new Float32Array(n * STRIDE);
     this.cur = new Float32Array(n * STRIDE).fill(1e9);
     for (let i = 0; i < n; i++) { const o = outfit(i); this.looks.push(o); this.seeds.push(i); this.humans.dress(i, o); }
-    // Герой: рубашка, жилет и джинсы, какие больше ни у кого не встретишь.
-    const make = (id: HeroId): Outfit => {
-      const h = CONFIG.heroes[id], hero = outfit(4, h.body), set = (k: number, hex: number) => new THREE.Color(hex).multiplyScalar(2.5).toArray(hero.colours, k * 4);
-      hero.scale = h.height / models.meta.bodies[hero.body]!.height;
-      set(PART.top, h.top); set(PART.bottom, h.bottom); set(PART.shoes, h.shoes); set(PART.hair, h.hair);
-      hero.colours.set(h.skin, 0);
-      return hero;
-    };
-    this.heroes = { man: make('man'), woman: make('woman') };
-    this.heroLook = this.heroes.man;
-    this.become('man');
+    this.heroLook = this.fit('man', 0);
+    this.become('man', 0);
   }
-  /** Сменить героя. */
-  become(id: HeroId): void {
-    const hero = (this.heroLook = this.heroes[id]);
+  /** Одежда и цвета героя. */
+  private fit(id: HeroId, wear: number): Outfit {
+    const h = CONFIG.heroes[id], own = wardrobe(id)[Math.floor(wear / STEP)]!, [, top, bottom] = own.colours[wear % STEP]!, hero = outfit(4, own.body);
+    const set = (k: number, hex: number) => new THREE.Color(hex).multiplyScalar(2.5).toArray(hero.colours, k * 4);
+    hero.scale = h.height / this.joints[hero.body]!.height;
+    set(PART.top, top); set(PART.bottom, bottom); set(PART.shoes, own.shoes); set(PART.hair, h.hair);
+    hero.colours.set(h.skin, 0);
+    return hero;
+  }
+  /** Сменить героя или его одежду. */
+  become(id: HeroId, wear = 0): void {
+    const hero = (this.heroLook = this.fit(id, wear));
     this.humans.dress(this.heroRow, hero);
     this.sitting = this.tall(hero);
   }
@@ -92,8 +95,9 @@ export class CrowdView {
     for (let i = 0; i < this.guests.length; i++) {
       const g = this.guests[i]!;
       if (!g.on) continue;
-      const look = this.heroes[g.hero], row = this.heroRow + 1 + i;
-      if (g.worn !== g.hero) { g.worn = g.hero; humans.dress(row, look); g.sitting = this.tall(look); }
+      const row = this.heroRow + 1 + i, worn = g.wear + (g.hero === 'woman' ? 1000 : 0);
+      if (g.worn !== worn) { g.worn = worn; const o = (this.guestLooks[i] = this.fit(g.hero, g.wear)); humans.dress(row, o); g.sitting = this.tall(o); }
+      const look = this.guestLooks[i]!;
       s.x = g.x; s.y = g.y; s.z = g.z; s.yaw = g.yaw; s.gait = s.speed = s.fall = s.air = s.hail = s.look = 0; s.time = this.time; s.seed = 0.17 * i;
       if (g.kind === 'seat') { s.seat = g.seat; s.hands = g.calm ? 0 : 1; s.steer = g.steer; s.look = g.calm ? Math.sin(this.time * 0.33 + i) * 0.5 : g.steer * 0.35; }
       else if (g.kind === 'sky') s.sky = g.sky;
@@ -187,9 +191,9 @@ export class CrowdView {
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
     }
     if (this.driving && sim.inCar) {
-      s.seat = this.wheel; s.hands = 1; s.steer = this.steer; s.look = this.steer * 0.35; s.time = this.time; s.seed = 0.4;
+      s.seat = this.wheel; s.hands = 1; s.steer = this.steer; s.grip = this.inside ? this.grip : null; s.headless = this.inside; s.look = this.steer * 0.35; s.time = this.time; s.seed = 0.4;
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
-      s.seat = null; s.hands = s.steer = 0;
+      s.seat = null; s.hands = s.steer = 0; s.grip = null; s.headless = false;
     }
     if (this.riding) {
       s.seat = this.cabin; s.hands = 0; s.look = Math.sin(this.time * 0.37) * 0.5; s.time = this.time; s.seed = 0.4;

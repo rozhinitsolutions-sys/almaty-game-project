@@ -50,7 +50,7 @@ export function stripMaterial(noise: THREE.Texture): THREE.MeshStandardNodeMater
   const concrete = vec3(0.3, 0.29, 0.27).mul(n1.mul(0.35).add(0.8)).mul(n2.mul(0.2).add(0.9)).mul(joint.mul(0.35).oneMinus());
   const rubber = exp(u.div(7).pow(2).negate()).mul(n3.mul(0.7).add(0.25)).mul(smoothstep(1500, 300, abs(v).min(abs(v.sub(4400))))).mul(0.6);
   c = mix(c, concrete, is(FIELD.runway, FIELD.apron)); c = mix(c, concrete.mul(0.8), is(FIELD.taxiway)); c = mix(c, vec3(0.045), is(FIELD.runway).mul(rubber));
-  c = mix(c, vec3(0.13, 0.128, 0.122).mul(n1.mul(0.4).add(0.8)), is(FIELD.asphalt));
+  c = mix(c, vec3(0.095, 0.094, 0.092).mul(n1.mul(0.4).add(0.8)), is(FIELD.asphalt));
   const worn = smoothstep(0.1, 0.4, n2.mul(0.6).add(n1.mul(0.4)));
   c = mix(c, vec3(0.7, 0.69, 0.66).mul(worn.mul(0.35).add(0.65)), is(FIELD.white)); c = mix(c, vec3(0.62, 0.42, 0.06).mul(worn.mul(0.35).add(0.65)), is(FIELD.yellow));
 

@@ -88,7 +88,7 @@
   <li class="drive"><kbd>Пробел</kbd> ручник</li>
   <li class="drive"><kbd>E</kbd> выйти</li>
   <li class="drive extra"><kbd>R</kbd> на дорогу</li>
-  <li class="drive"><kbd>V</kbd> камера</li>
+  <li class="drive"><kbd>V</kbd> камера, салон</li>
   <li class="plane"><kbd>W</kbd><kbd>S</kbd> газ</li>
   <li class="plane"><kbd>↓</kbd><kbd>↑</kbd> <span id="hint-pitch">нос вверх и вниз</span></li>
   <li class="plane"><kbd>←</kbd><kbd>→</kbd> крен</li>
@@ -167,6 +167,7 @@
     <label><input type="radio" name="hero" value="man">Парень</label>
     <label><input type="radio" name="hero" value="woman">Девушка</label>
   </fieldset>
+  <fieldset><legend>Одежда</legend><div id="menu-wear" class="wear"></div></fieldset>
   <fieldset><legend>Время суток</legend>
     <label><input type="radio" name="time" value="flow">Идёт</label>
     <label><input type="radio" name="time" value="day">Всегда день</label>
@@ -279,6 +280,7 @@
         <div class="who"><span id="start-hero-title">Герой</span><div id="start-hero" class="pick" role="group" aria-labelledby="start-hero-title"></div></div>
         <label id="start-name-row" class="who" hidden>Имя для друзей <input type="text" id="start-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
       </div>
+      <div class="who"><span id="start-wear-title">Одежда</span><div id="start-wear" class="wear" role="group" aria-labelledby="start-wear-title"></div></div>
       <div class="row">
         <div class="who"><span id="start-ride-title">На чём начать</span><div id="start-ride" class="pick" role="group" aria-labelledby="start-ride-title"></div></div>
         <label id="start-where">Откуда начать <select id="start-place"></select></label>

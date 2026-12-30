@@ -129,7 +129,7 @@ export class Game {
     if (taxi && model.kind === 'city') {
       this.taxiHud = new TaxiHud(taxi, sim.guide, { accept: () => this.action('yes'), ask: () => this.action('more'), refuse: () => this.action('no'), online: (on) => { this.settings.orders = on ? 'on' : 'off'; this.applySettings(); } }, model);
       this.taxiHud.rally = sim.rally;
-      this.map = new Minimap(canvas, sim, model);
+      this.map = new Minimap(canvas, sim, model); this.view.panel.map = canvas;
       canvas.hidden = false;
       this.savedVersion = taxi.saved;
     }
@@ -305,9 +305,10 @@ export class Game {
     await breathe();
     this.loadTime = performance.now() / 1000;
     const closer = () => { view.showing = true; };
-    screen.ready(this.was, { name: this.settings.name, hero: this.settings.hero, car: sim.career?.current ?? 'cab' }, {
+    screen.ready(this.was, { name: this.settings.name, hero: this.settings.hero, wear: this.settings.wear, car: sim.career?.current ?? 'cab' }, {
       name: (text) => { this.settings.name = cleanName(text); saveSettings(this.settings); hud.reflect(this.settings); },
       hero: (id) => { this.settings.hero = id; saveSettings(this.settings); hud.reflect(this.settings); this.applySettings(); closer(); },
+      wear: () => { saveSettings(this.settings); hud.reflect(this.settings); this.applySettings(); closer(); },
       car: (id) => { sim.career?.take(id); closer(); },
       play: (place, ride) => { void this.begin(screen, false, place, ride); },
       fresh: (place, ride) => { void this.begin(screen, true, place, ride); },
@@ -479,7 +480,7 @@ export class Game {
       this.moved = 0;
     }
     view.update(this.acc / STEP, dt);
-    document.body.classList.toggle('cockpit', sim.craft !== null && view.chase.inCockpit);
+    document.body.classList.toggle('cockpit', (sim.craft !== null && view.chase.inCockpit) || (sim.inCar && view.chase.mode === 'cab'));
     if (sim.mode === 'plane') this.hud.flight(sim.plane!); else if (sim.mode === 'heli') this.hud.hover(sim.heli!); else if (sim.mode === 'fall') this.hud.falling(sim.chute!); else if (sim.mode === 'ride') this.hud.ride(sim.host!.car.speed); else this.hud.update(sim.car);
     this.hud.offer(this.offer());
     this.errands();
@@ -493,6 +494,7 @@ export class Game {
     this.hud.showTime(sim.clock.text);
     this.taxiHud?.update(dt, sim.inCar);
     this.map?.update(view.chase.heading, dt);
+    view.panel.radio = this.settings.radio ? STATIONS[this.settings.station] ?? '' : '';
     // Сразу после оплаты и раз в полминуты.
     if (sim.taxi && (this.saveTimer += dt, sim.taxi.saved !== this.savedVersion || this.saveTimer > 30)) this.save();
     this.notices(dt);
@@ -781,6 +783,7 @@ export class Game {
     if (h && h !== this.seenHailer && sim.inCar && this.hailHints < 3 && Math.hypot(h.from.px - sim.car.pos.x, h.from.pz - sim.car.pos.z) < 95) { this.seenHailer = h; this.hailHints++; this.hud.say('Впереди голосуют. Остановитесь рядом', 3200); }
     if ((this.streetTimer -= dt) > 0) return;
     this.streetTimer = 0.5;
+    this.view.panel.street = sim.model.streetAt(sim.player.x, sim.player.z);
     this.hud.showStreet(sim.waiting ? 'Загружаем улицу…' : sim.height > 160 ? '' : sim.model.streetAt(sim.player.x, sim.player.z));
   }
 
@@ -822,7 +825,7 @@ export class Game {
     else if (a === 'flaps') this.flaps();
     else if (a === 'radio') this.tune();
     else if (a === 'lights') { if (this.sim.inCar) { const b = (this.sim.beam = ((this.sim.beam + 1) % 3) as 0 | 1 | 2); this.hud.say(['Фары включаются сами', 'Дальний свет', 'Фары выключены'][b]!, 1800); } }
-    else if (a === 'camera') this.view.chase.next();
+    else if (a === 'camera') this.view.chase.next(this.sim.inCar);
     else if (a === 'mute') {
       this.settings.volume = this.settings.volume > 0 ? 0 : 1;
       this.applySettings();
@@ -867,7 +870,7 @@ export class Game {
 
   private applySettings(): void {
     this.tune3d(true);
-    this.view.crowd.become(this.settings.hero);
+    this.view.crowd.become(this.settings.hero, this.settings.wear[this.settings.hero]);
     this.audio.volume = this.settings.volume;
     this.audio.radio = this.settings.radio; this.audio.station = this.settings.station;
     this.sim.clock.mode = this.settings.time;

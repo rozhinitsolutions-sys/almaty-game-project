@@ -9,7 +9,7 @@ export const PEOPLE_ATLAS = 1024;
 export interface PeopleMeta { bodies: { id: string; joints: number[][]; height: number }[] }
 
 /** Порядок тел такой же, как в tools/build-people.ts. */
-export const BODIES = ['hero', 'tee', 'shirt', 'suit', 'elder', 'girl', 'blouse', 'dress', 'office', 'granny', 'heroine'] as const;
+export const BODIES = ['hero', 'tee', 'shirt', 'suit', 'elder', 'girl', 'blouse', 'dress', 'office', 'granny', 'heroine', 'heroTee', 'heroSuit', 'heroineDress', 'heroineSuit'] as const;
 export type Body = (typeof BODIES)[number];
 const CROWD: readonly (readonly [Body, number])[] = [['tee', 0.24], ['shirt', 0.14], ['suit', 0.08], ['elder', 0.1], ['girl', 0.17], ['blouse', 0.09], ['dress', 0.07], ['office', 0.05], ['granny', 0.06]];
 /** Случайные числа одного человека: по номеру всегда одни и те же. */
@@ -25,4 +25,4 @@ export function bodyOf(rnd: () => number): Body {
   for (const [b, share] of CROWD) { id = b; r -= share; if (r <= 0) break; }
   return id;
 }
-export const isWoman = (b: Body): boolean => BODIES.indexOf(b) > 4;
+export const isWoman = (b: Body): boolean => /^(girl|blouse|dress|office|granny|heroine)/.test(b);

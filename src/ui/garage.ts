@@ -1,4 +1,5 @@
 import type { CarId } from '../config';
+import { STEP, wardrobe, type HeroId } from '../world/wardrobe';
 
 /** Как машина называется в списке выбора и чем она хороша. */
 export const ABOUT: Record<CarId, readonly [string, string]> = {
@@ -30,4 +31,23 @@ export function choice<K extends string>(root: HTMLElement, list: readonly (read
   }));
   mark(now);
   return mark;
+}
+
+/** Комплекты кнопками и цвета кружками. Возвращает функцию, которая перерисовывает выбор для другого героя. */
+export function dresser(root: HTMLElement, wear: Record<HeroId, number>, pick: () => void): (hero: HeroId) => void {
+  const sets = document.createElement('div'), dots = document.createElement('div');
+  sets.className = 'pick'; dots.className = 'dots';
+  root.replaceChildren(sets, dots);
+  const show = (hero: HeroId) => {
+    const list = wardrobe(hero), now = Math.floor(wear[hero] / STEP);
+    choice(sets, list.map((w, i) => [String(i), w.title] as const), String(now), (i) => { wear[hero] = Number(i) * STEP; show(hero); (sets.children[Number(i)] as HTMLElement).focus(); pick(); });
+    dots.replaceChildren(...list[now]!.colours.map(([name, top], k) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.title = name; b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', String(wear[hero] % STEP === k));
+      b.style.setProperty('--dye', `#${top.toString(16).padStart(6, '0')}`);
+      b.addEventListener('click', () => { wear[hero] = now * STEP + k; for (const o of dots.children) o.setAttribute('aria-pressed', String(o === b)); pick(); });
+      return b;
+    }));
+  };
+  return show;
 }

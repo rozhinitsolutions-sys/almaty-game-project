@@ -10,6 +10,7 @@ import { FOLDERS } from '../world/folders';
 import { grab } from '../world/progress';
 import { unpackModels, type PackedMesh } from '../world/models';
 import { CityView } from './city';
+import type { Panel } from './cockpit';
 import { CarView } from './carView';
 import { CAR_SHAPES } from './cars';
 import { nearestKind } from '../sim/theft';
@@ -188,7 +189,7 @@ export class View {
     scene.add(light, light.target);
 
     this.props = new PropsView(sim);
-    this.car = new CarView(sim.car, assets.cars, noise);
+    this.car = new CarView(sim.car, assets.cars, noise, false, true);
     this.crowd = new CrowdView(sim, assets.people, noise, assets.surfaces.people);
     this.crowd.park = this.landmarks?.park ?? null;
     scene.add(this.props.group, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.skids.mesh, this.smoke.mesh, this.glows.mesh, this.fall.mesh, this.rain.mesh);
@@ -209,6 +210,15 @@ export class View {
     this.resize();
   }
 
+  /** Что показывают приборы в салоне. Улицу, радио и карту кладёт игра. */
+  readonly panel: Panel = { kmh: 0, rpm: 0, red: 6500, gear: 'N', steer: 0, beam: 0, hand: false, hours: 12, radio: '', street: '', km: 48210, map: null };
+  private fill(dt: number): void {
+    const { panel: p, sim } = this, { car } = sim, k = 1 - Math.exp(-14 * dt), v = Math.abs(car.vx);
+    p.kmh += (v * 3.6 - p.kmh) * k; p.rpm += (car.drivetrain.rpm - p.rpm) * k; p.red = car.spec.engine.redlineRpm; p.km += (v * dt) / 1000;
+    p.gear = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : String(car.drivetrain.gear + 1);
+    p.steer = (car.steerAngle / car.spec.steer.maxAngle) * 2.2; p.hand = car.handbrake; p.hours = sim.clock.hours; p.beam = sim.beam === 1 ? 2 : sim.beam === 2 ? 0 : U.night.value > 0.25 ? 1 : 0;
+  }
+  private hosted: CarView | null = null;
   private readonly noise: THREE.Texture;
   private rare: RareView | null = null;
   /** Подробный спорткар приходит после старта: первой загрузке он не мешает. */
@@ -411,7 +421,10 @@ export class View {
     this.rally?.update();
     this.race?.update(alpha, sim.car.spec.look.shape);
     this.car.hero = this.crowd.driving = sim.inCar && this.chase.mode !== 'hood';
-    if (this.car.hero) { this.crowd.steer = sim.car.steerAngle / sim.car.spec.steer.maxAngle; this.car.driverSeat(this.crowd.wheel, this.crowd.sitting); }
+    const cab = (this.crowd.inside = sim.inCar && this.chase.mode === 'cab' && !this.scenic);
+    if (cab) this.fill(dt);
+    this.car.indoors(cab ? this.panel : null, night, dt);
+    if (this.car.hero) { this.crowd.steer = sim.car.steerAngle / sim.car.spec.steer.maxAngle; this.car.driverSeat(this.crowd.wheel, this.crowd.sitting); if (cab) { this.car.grips(this.crowd.grip, this.panel.steer); this.car.eyes(this.eye); } }
     if (taxi) this.car.seat(taxi.side, this.crowd.seat);
     this.car.door(taxi?.side ?? -1, taxi?.ajar ?? 0, !sim.inCar, dt);
     this.stop?.update(dt, camera);
@@ -429,11 +442,18 @@ export class View {
     }
     this.friends.update(alpha, dt, night, camera.position, glows, this.street, this.car, sim.friends.me, sim.friends);
     const lift = sim.mode === 'ride' ? this.friends.carOf(sim.host!) : null;
-    this.crowd.riding = lift !== null && chase.mode !== 'hood';
+    this.crowd.riding = lift !== null && !chase.inside;
+    // Пассажиру друга виден такой же подробный салон.
+    const host = lift && chase.inside ? lift : null;
+    if (this.hosted && this.hosted !== host) this.hosted.indoors(null, night, dt);
+    if ((this.hosted = host)) {
+      const { car } = sim.host!, p = this.panel, k = 1 - Math.exp(-8 * dt); p.kmh += (Math.abs(car.vx) * 3.6 - p.kmh) * k; p.red = car.spec.engine.redlineRpm; p.rpm = 900 + ((p.kmh % 45) / 45) * p.red * 0.55; p.gear = car.reversing ? 'R' : p.kmh < 2 ? 'N' : String(Math.min(5, 1 + Math.floor(p.kmh / 45)));
+      p.steer = (car.steerAngle / car.spec.steer.maxAngle) * 2.2; p.hand = car.handbrake; p.hours = clock.hours; p.beam = night > 0.25 ? 1 : 0; host!.indoors(p, night, dt);
+    }
     if (lift) { const m = this.crowd.cabin, up = this.crowd.sitting - 0.1; lift.pew(sim.pew, m, this.crowd.sitting); this.eye.set(m[3]! + m[1]! * up + m[2]! * -0.08, m[7]! + m[5]! * up + m[6]! * -0.08, m[11]! + m[9]! * up + m[10]! * -0.08); }
     if (sim.stunts?.burning) this.car.flames(glows, dt);
     this.landmarks?.park?.update(camera.position, alpha, night, glows);
-    if (sim.mode === 'cabin') this.crowd.hideHero = sim.fair?.on === 'coaster' && this.chase.mode === 'hood';
+    if (sim.mode === 'cabin') this.crowd.hideHero = sim.fair?.on === 'coaster' && this.chase.inside;
     this.crowd.update(alpha, dt, camera);
     this.chute?.update(sim.mode === 'fall', this.crowd.hero, this.crowd.back, dt);
     if (this.scenic) { focus.copy(this.crowd.hero); if (this.showing) this.portrait(dt); else this.pan(dt); }
@@ -442,8 +462,8 @@ export class View {
     else if (sim.mode === 'heli') { focus.copy(this.heli!.position); chase.fly(sim.heli!, focus, this.heli!.quaternion, dt, CONFIG.camera.heli); }
     else if (sim.mode === 'cabin') { focus.copy(this.crowd.hero); const { fair } = sim; if (fair?.on === 'coaster') chase.coast(focus, this.landmarks!.park!.quat, fair.pose.yaw, fair.v, dt); else chase.ride(focus, dt); }
     else if (sim.mode === 'fall') { focus.copy(this.crowd.hero); chase.sky(sim.chute!, focus, dt); }
-    else if (sim.mode === 'ride') { const { pos, prevPos, rot } = sim.host!.car; if (lift) focus.copy(lift.position); else focus.set(prevPos.x + (pos.x - prevPos.x) * alpha, prevPos.y + (pos.y - prevPos.y) * alpha, prevPos.z + (pos.z - prevPos.z) * alpha); chase.update(sim.host!.car, focus, lift ? lift.quaternion : this.spin.set(rot.x, rot.y, rot.z, rot.w), dt, lift ? this.eye : null); }
-    else { focus.copy(this.car.position); chase.update(sim.car, focus, this.car.quaternion, dt); }
+    else if (sim.mode === 'ride') { const { pos, prevPos, rot } = sim.host!.car; if (lift) focus.copy(lift.position); else focus.set(prevPos.x + (pos.x - prevPos.x) * alpha, prevPos.y + (pos.y - prevPos.y) * alpha, prevPos.z + (pos.z - prevPos.z) * alpha); chase.update(sim.host!.car, focus, lift ? lift.quaternion : this.spin.set(rot.x, rot.y, rot.z, rot.w), dt, lift && chase.inside ? this.eye : null); }
+    else { focus.copy(this.car.position); chase.update(sim.car, focus, this.car.quaternion, dt, cab ? this.eye : null); }
     this.traffic?.update(alpha, camera, night, glows, this.street!);
     const c = camera.position;
     this.signals?.update(sim.traffic!.time, c.x, c.z, night, glows);

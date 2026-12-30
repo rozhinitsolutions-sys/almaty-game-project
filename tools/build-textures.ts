@@ -128,7 +128,7 @@ for (let k = 0; k < SURFACES.length; k++) {
 }
 const tall = N * SURFACES.length, raw = (channels: 1 | 3) => ({ raw: { width: N, height: tall, channels } });
 const a = await sharp(color, raw(3)).webp({ quality: 77, smartSubsample: true, effort: 6 }).toFile(`${OUT}surfaces.webp`);
-const b = await sharp(height, raw(1)).webp({ quality: 50, effort: 6 }).toFile(`${OUT}heights.webp`);
+const b = await sharp(height, raw(1)).webp({ quality: 36, effort: 6 }).toFile(`${OUT}heights.webp`);
 console.log(`цвет ${(a.size / 1e6).toFixed(2)} МБ, высоты ${(b.size / 1e6).toFixed(2)} МБ`);
 if (process.argv.includes('--sheet')) {
   const cell = 380, list = await Promise.all(SURFACES.map(async (_, k) => ({ input: await sharp(color, raw(3)).extract({ left: 0, top: k * N, width: N, height: N }).png().toBuffer().then((q) => sharp(q).extract({ left: 0, top: 0, width: 760, height: 760 }).resize(cell, cell).png().toBuffer()), left: (k % 5) * cell, top: Math.floor(k / 5) * cell })));

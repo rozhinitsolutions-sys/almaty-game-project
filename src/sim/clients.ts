@@ -19,7 +19,7 @@ const MEN = ['Арман', 'Данияр', 'Тимур', 'Ерлан', 'Нурл
 const WOMEN = ['Айгерим', 'Динара', 'Алия', 'Мадина', 'Жанна', 'Асель', 'Камила', 'Наталья', 'Елена', 'Гульнара', 'Аружан', 'Томирис', 'Дана', 'Ольга', 'Сабина', 'Жибек'];
 const AGA = ['Серик-ага', 'Болат-ага', 'Марат-ага', 'Кайрат-ага', 'Николай Петрович', 'Ермек-ага', 'Виктор Иванович'];
 const APA = ['Роза-апа', 'Сауле-апа', 'Раушан-апа', 'Тамара Ивановна', 'Куляш-апа', 'Бибигуль-апа', 'Галина Сергеевна'];
-const GROUP: Record<Body, Group> = { hero: 'usual', heroine: 'usual', tee: 'student', girl: 'student', suit: 'business', office: 'business', elder: 'elder', granny: 'elder', shirt: 'usual', blouse: 'usual', dress: 'usual' };
+const GROUP: Record<Body, Group> = { hero: 'usual', heroine: 'usual', heroTee: 'usual', heroSuit: 'usual', heroineDress: 'usual', heroineSuit: 'usual', tee: 'student', girl: 'student', suit: 'business', office: 'business', elder: 'elder', granny: 'elder', shirt: 'usual', blouse: 'usual', dress: 'usual' };
 /** Щедрость, терпение, спешка, осторожность: от и до. */
 const RANGE: Record<Group, readonly (readonly [number, number])[]> = {
   student: [[0.1, 0.45], [0.5, 0.9], [0.2, 0.75], [0.1, 0.5]],

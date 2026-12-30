@@ -3,7 +3,7 @@ import { SNOW, Y } from './seasons';
 import { abs, attribute, dFdx, dFdy, float, floor, fract, length, max, min, mix, normalize, positionGeometry, normalGeometry, positionWorld, cameraPosition, dot, frontFacing, normalWorld, pow, sin, smoothstep, step, texture, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { carMap, MAP } from '../world/carMaps';
 import { doorsOf } from '../world/carDoors';
-import { CAR_SHAPES, PART, type CarShape } from '../world/carShapes';
+import { CAR_SHAPES, PART, SEATS, type CarShape } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
 import { merge, tint } from './geometry';
 import { gloss } from './gloss';
@@ -39,7 +39,7 @@ export function plateMap(): THREE.Texture {
   return plates;
 }
 
-export interface PaintInputs { paint: V3; seed: F; brake: F; left: F; right: F; head: F; reverse?: F; /** Шапка снега зимой: 1 у стоящих, у едущих тоньше. */ snow?: F; /** Раскраска патруля поверх краски. */ patrol?: boolean }
+export interface PaintInputs { /** Камера в салоне. */ within?: F; paint: V3; seed: F; brake: F; left: F; right: F; head: F; reverse?: F; /** Шапка снега зимой: 1 у стоящих, у едущих тоньше. */ snow?: F; /** Раскраска патруля поверх краски. */ patrol?: boolean }
 let liveryMap: THREE.CanvasTexture | null = null;
 /** Белый кузов, синяя полоса по борту и надпись. Знаки свои, не настоящей полиции. */
 function livery(paint: V3, p: V3, n: V3): V3 {
@@ -114,7 +114,7 @@ const rim = (c: CarShape, end: F): F => c.id === 'classic' ? float(0.002) : mix(
  * Кузов со всеми деталями: лак, резинки, фонари, хром, салон.
  * cut: стёкла вырезаны, за ними настоящий салон. Иначе стекло тёмное, салон только угадывается.
  */
-export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, cut: boolean, door?: DoorInputs, leaf = false): THREE.Material {
+export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, cut: boolean, door?: DoorInputs, leaf = false, within: F | null = null): THREE.Material {
   const classic = c.id === 'classic', q = layout(c), { p, n, px, front } = q, e = varying(attribute<'vec4'>('extra', 'vec4')) as unknown as V4, id = e.x.mul(255), is = (k: number): F => step(abs(id.sub(k)), 0.5), shell = is(PART.shell);
   const fill = (d: F): F => float(0.5).sub(d.div(px)).clamp(0, 1), band = (d: F, w: number): F => float(w).sub(abs(d)).div(px).add(0.5).clamp(0, 1).mul(min(float(1), float(w * 2.4).div(px)));
   const wide = Math.max(...c.plan.map((v) => v[1])), inner = frontFacing.select(float(0), float(1)).mul(shell);
@@ -153,17 +153,19 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const row = floor(fract(i.seed.mul(57.3)).mul(PLATES.length)), plateC = texture(plateMap(), vec2(e.z, float(1).sub(row.add(e.w.oneMinus()).div(PLATES.length))) as unknown as V2).rgb;
   const pick = (list: readonly (readonly [F, V3])[], other: V3): V3 => list.reduce<V3>((o, [k, v]) => mix(o, v, k), other);
   const albedo = pick([
-    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust)], [gap, vec3(0.004)], [headL, headC.mul(0.5)], [tailL, tailC], [inner, lining],
+    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust)], [gap, vec3(0.004)], [headL, headC.mul(0.5)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.02, c.windshield[0][1] + 0.05, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
     [is(PART.black), vec3(0.018)], [is(PART.seat), seatC.mul(seam)], [is(PART.trim), vec3(0.022)], [is(PART.skin), vec3(0.42, 0.25, 0.17)], [is(PART.cloth), coat3], [is(PART.hair), hairC], [lens, bowl.mul(0.35)], [is(PART.plate), plateC.mul(0.85)], [is(PART.amber), vec3(0.5, 0.14, 0.012)], [is(PART.tissue), vec3(0.75)], [is(PART.well), vec3(0.02, 0.018, 0.016)], ...(cut ? [] : [[pane, vec3(0.012, 0.014, 0.016)]] as const),
   ], vec3(0.02)).mul(max(is(PART.chrome), max(trimC, is(PART.mirror))).oneMinus());
   const chrome = max(max(is(PART.chrome), trimC), is(PART.mirror)), glassy = max(max(lampAny, lens), cut ? float(0) : pane), shine = painted.mul(dust.mul(0.9).oneMinus()).mul(cap.oneMinus());
   const f0 = pick([[painted, body.mul(metal).mul(0.75).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [glassy, vec3(0.05)], [lens, bowl.mul(0.55)]], vec3(0.03));
   const rough = pick1([[painted, mix(float(0.46), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [is(PART.plate), float(0.4)]], float(0.75));
-  const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
-  const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
+  const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, within ? mix(float(0.5), float(1.15), within) as unknown as F : float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
+  const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(within ? albedo.mul(vec3(1.12, 1, 0.86)).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(inner).mul(within).mul(0.75) as unknown as V3 : vec3(0)).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
   // Дверь рисует та же сетка: кузов пропускает её место, створка оставляет только его.
   const gone = door ? (leaf ? doorMask(c, door, p, shell).oneMinus() : doorMask(c, door, p, shell).mul(door.on)) : float(0);
-  mat.maskNode = max(hole, gone).lessThan(0.99) as never;
+  // Камера в салоне: простые сиденья и панель уступают место подробным.
+  const [w0, w1] = c.windshield, behind = step(p.z, float(w0[0] - 0.02).add(p.y.sub(w0[1]).mul((w1[0] - w0[0]) / (w1[1] - w0[1])))), simple = max(max(is(PART.seat), is(PART.trim)), max(is(PART.black), is(PART.chrome)).mul(step(abs(p.x), wide - 0.16)).mul(step(c.sill + 0.12, p.y)).mul(step(Math.min(...SEATS[c.id]!) - 0.3, p.z))).mul(behind);
+  mat.maskNode = max(max(hole, gone), within ? simple.mul(within) : float(0)).lessThan(0.99) as never;
   mat.maskShadowNode = max(hole, gone).lessThan(0.5) as never;
   return mat;
 }

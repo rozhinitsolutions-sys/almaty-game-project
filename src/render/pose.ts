@@ -33,13 +33,17 @@ export interface Stance {
   hands: number;
   /** Поворот руля в руках, −1..1. */
   steer: number;
+  /** Кисти держат эти точки мира: левая, правая. */
+  grip: Float32Array | null;
+  /** Камера в глазах: голову не рисуем. */
+  headless: boolean;
   sky: SkyStance | null;
   /** Прежняя поза, матрицы костей в мире: из неё тело плавно переходит в новую, turn 0..1. */
   from: Float32Array | null; turn: number;
 }
 /** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
 export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
-export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, sky: null, from: null, turn: 1 });
+export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
 
 const N = BONES.length;
 /** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
@@ -96,7 +100,34 @@ function sit(s: Stance, joints: readonly (readonly number[])[], scale: number): 
     const a = J(arm), e = J(elbow), hang = Math.atan2(Math.abs(e[0]! - a[0]!), a[1]! - e[1]!);
     bone(arm, a, euler(-0.36 - s.hands * 0.24 + side * s.steer * 0.3, 0, -side * (hang - 0.06))); bone(elbow, e, tilted(-0.95 - s.hands * 0.15, side * (hang - 0.06))); bone(hand, J(hand), euler(0, 0, 0));
     bone(hip, J(hip), euler(-1.2, 0, side * 0.06)); bone(knee, J(knee), euler(1.5, 0, 0)); bone(foot, J(foot), euler(0, 0, 0));
+    if (s.grip) reach(arm, elbow, hand, a, e, J(hand), s.grip, side > 0 ? 0 : 3, side, m);
   }
+  if (s.headless) for (const b of [3, 4]) { const o = b * 12, j = J(3), q = 24, x = M[q]! * j[0]! + M[q + 1]! * j[1]! + M[q + 2]! * j[2]! + M[q + 3]!, y = M[q + 4]! * j[0]! + M[q + 5]! * j[1]! + M[q + 6]! * j[2]! + M[q + 7]!, z = M[q + 8]! * j[0]! + M[q + 9]! * j[1]! + M[q + 10]! * j[2]! + M[q + 11]!; M.fill(0, o, o + 12); M[o + 3] = x; M[o + 7] = y; M[o + 11] = z; }
+}
+
+const A3 = new Float64Array(3), B3 = new Float64Array(3), W3 = new Float64Array(3);
+const spot = (o: number, j: readonly number[], out: Float64Array) => { for (let r = 0; r < 3; r++) out[r] = M[o + r * 4]! * j[0]! + M[o + r * 4 + 1]! * j[1]! + M[o + r * 4 + 2]! * j[2]! + M[o + r * 4 + 3]!; };
+/** Поворачивает кость b вслед за родителем так, чтобы точка to встала в сторону (tx, ty, tz) от сустава j. */
+function aim(b: number, from: number, j: readonly number[], to: readonly number[], tx: number, ty: number, tz: number): void {
+  const p = from * 12, o = b * 12;
+  spot(p, j, W3); const x = W3[0]!, y = W3[1]!, z = W3[2]!;
+  spot(p, to, W3); let ax = W3[0]! - x, ay = W3[1]! - y, az = W3[2]! - z; const al = Math.hypot(ax, ay, az) || 1, tl = Math.hypot(tx, ty, tz) || 1;
+  ax /= al; ay /= al; az /= al; tx /= tl; ty /= tl; tz /= tl;
+  const vx = ay * tz - az * ty, vy = az * tx - ax * tz, vz = ax * ty - ay * tx, c = ax * tx + ay * ty + az * tz, k = 1 / Math.max(1 + c, 1e-4);
+  const r0 = c + vx * vx * k, r1 = vx * vy * k - vz, r2 = vx * vz * k + vy, r3 = vx * vy * k + vz, r4 = c + vy * vy * k, r5 = vy * vz * k - vx, r6 = vx * vz * k - vy, r7 = vy * vz * k + vx, r8 = c + vz * vz * k;
+  for (let i = 0; i < 3; i++) { const u = M[p + i]!, v = M[p + 4 + i]!, w = M[p + 8 + i]!; M[o + i] = r0 * u + r1 * v + r2 * w; M[o + 4 + i] = r3 * u + r4 * v + r5 * w; M[o + 8 + i] = r6 * u + r7 * v + r8 * w; }
+  for (let i = 0; i < 3; i++) { const q = o + i * 4; M[q + 3] = (i === 0 ? x : i === 1 ? y : z) - M[q]! * j[0]! - M[q + 1]! * j[1]! - M[q + 2]! * j[2]!; }
+}
+/** Рука тянется к точке: локоть опущен и чуть в сторону. seat — оси сиденья. */
+function reach(arm: number, elbow: number, hand: number, a: readonly number[], e: readonly number[], h: readonly number[], grip: Float32Array, g: number, side: number, seat: Float32Array): void {
+  const up = PARENT[arm]!, p = up * 12;
+  spot(p, a, A3); spot(p, e, B3); const l1 = Math.hypot(B3[0]! - A3[0]!, B3[1]! - A3[1]!, B3[2]! - A3[2]!), size = Math.hypot(M[p]!, M[p + 4]!, M[p + 8]!), l2 = Math.hypot(h[0]! - e[0]!, h[1]! - e[1]!, h[2]! - e[2]!) * size;
+  let dx = grip[g]! - A3[0]!, dy = grip[g + 1]! - A3[1]!, dz = grip[g + 2]! - A3[2]!; const full = Math.hypot(dx, dy, dz) || 1, d = Math.min(full, (l1 + l2) * 0.995); dx /= full; dy /= full; dz /= full;
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  // Вбок и вниз по осям сиденья, поперёк линии плечо — кисть.
+  let px = seat[0]! * side * 0.55 - seat[1]!, py = seat[4]! * side * 0.55 - seat[5]!, pz = seat[8]! * side * 0.55 - seat[9]!; const t = px * dx + py * dy + pz * dz; px -= dx * t; py -= dy * t; pz -= dz * t; const pl = Math.hypot(px, py, pz) || 1;
+  const ex = dx * along + (px / pl) * off, ey = dy * along + (py / pl) * off, ez = dz * along + (pz / pl) * off;
+  aim(arm, up, a, e, ex, ey, ez); aim(elbow, arm, e, h, dx * d - ex, dy * d - ey, dz * d - ez); bone(hand, h, euler(0, 0, 0));
 }
 
 /** Падает плашмя с раскинутыми руками или висит в подвеске, держа клеванты. */

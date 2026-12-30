@@ -26,7 +26,7 @@ function skin(noise: THREE.Texture, i: PaintInputs): THREE.Material {
   const rough = [[paint, mix(float(0.36), float(0.95), cap)], [trim, float(0.34)], [rim, float(0.16)], [mirror, float(0.03)], [disc, float(0.38)], [metal, float(0.4)], [max(brake, max(signal, head)), float(0.12)], [caliper, float(0.3)], [plate, float(0.4)]].reduce<F>((o, [k, v]) => mix(o, v!, k!) as F, float(0.72) as F);
   const eye = max(dot(normalWorld as unknown as V3, normalize(cameraPosition.sub(positionWorld))), 0), beam = pow(eye, 2).mul(0.7).add(0.4), turn = mix(i.right, i.left, step(0, p.x));
   const glow = vec3(1, 0.94, 0.86).mul(head).mul(i.head.mul(11).mul(beam).add(U.night.oneMinus().mul(0.25))).add(vec3(1, 0.03, 0.012).mul(brake).mul(i.head.mul(0.8).add(i.brake.mul(6)).add(0.02))).add(vec3(1, 0.36, 0.03).mul(signal).mul(turn).mul(6)).add(vec3(1, 0.5, 0.12).mul(dash).mul(i.head).mul(0.12));
-  return gloss(noise, { albedo, f0, rough, coat: paint.mul(dust.oneMinus()).mul(cap.oneMinus()).add(max(head, max(brake, signal)).mul(0.6)).add(trim.mul(0.35)) as F, shade: e.y.mul(e.y).mul(0.85).add(0.15) as F, emissive: glow as unknown as V3 });
+  return gloss(noise, { albedo, f0, rough, coat: paint.mul(dust.oneMinus()).mul(cap.oneMinus()).add(max(head, max(brake, signal)).mul(0.6)).add(trim.mul(0.35)) as F, shade: e.y.mul(e.y).mul(0.85).add(0.15) as F, emissive: (i.within ? glow.add(albedo.add(vec3(0.02, 0.019, 0.018)).mul(max(seat, max(is(ID.lining), max(is(ID.black), dash)))).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(i.within).mul(smoothstep(0.25, 0.85, p.y)).mul(1.1)) : glow) as unknown as V3 });
 }
 
 /** Стекло без рисунка: тонировка и отражение улицы, в дождь мелкие капли. */

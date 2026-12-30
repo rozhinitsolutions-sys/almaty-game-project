@@ -5,6 +5,7 @@ import type { Car } from '../sim/car';
 import { CAR_SHAPES, type CarShape } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
 import { carMaterial, contactMaterial, type DoorInputs, glassMaterial, packedGeometry, wheelGeometry, wheelMaterial } from './cars';
+import { Cockpit, type Panel } from './cockpit';
 import type { Glows } from './glow';
 import { showParts } from './showcar';
 import { SHOW } from '../world/showcar';
@@ -13,9 +14,10 @@ import type { F, V3 } from './light';
 import type { StreetLight } from './streetLight';
 
 /** Кузов одной из машин игрока со всем, что к нему прикреплено. */
-interface Suit { shape: CarShape; group: THREE.Group; driver: THREE.Mesh; /** Насколько кресло впереди простой фигуры, м. */ ahead?: number; /** Створка с её стеклом. */ leaf: THREE.Group; /** У модели с отдельными дверями: левая и правая. */ doors?: readonly [THREE.Group, THREE.Group]; tread?: THREE.Material; wheel: THREE.BufferGeometry; /** Фары и фонари: вбок, вверх, вперёд. */ head: readonly [number, number, number]; tail: readonly [number, number, number] }
+interface Suit { shape: CarShape; group: THREE.Group; driver: THREE.Mesh; /** Насколько кресло впереди простой фигуры, м. */ ahead?: number; /** Подробный салон: строится для машины игрока. */ salon?: Cockpit; /** Створка с её стеклом. */ leaf: THREE.Group; /** У модели с отдельными дверями: левая и правая. */ doors?: readonly [THREE.Group, THREE.Group]; tread?: THREE.Material; wheel: THREE.BufferGeometry; /** Фары и фонари: вбок, вверх, вперёд. */ head: readonly [number, number, number]; tail: readonly [number, number, number] }
 const middle = (p: readonly (readonly [number, number])[], x: number, y: number): readonly [number, number] => (p.length ? [p.reduce((s, q) => s + q[0], 0) / p.length, p.reduce((s, q) => s + q[1], 0) / p.length] : [x, y]);
 
+const AXIS = new THREE.Vector3(1, 0, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 /** Проблесковая балка на крыше: слева синяя, справа красная. */
 function lightBar(flash: { left: F; right: F }): THREE.Group {
@@ -60,6 +62,8 @@ export class CarView {
   /** Проблесковые огни патруля. */
   private readonly sign: THREE.Object3D | null;
   private readonly patrol: boolean;
+  private readonly rich: boolean;
+  private readonly within = uniform(0);
   private readonly flash = { left: uniform(0), right: uniform(0) };
   private clock = 0;
   /** За рулём настоящий герой: простая фигура водителя не нужна. */
@@ -69,8 +73,8 @@ export class CarView {
   private roll = 0;
   private pitch = 0;
 
-  constructor(car: Drawn, models: Map<string, PackedMesh>, noise: THREE.Texture, patrol = false) {
-    this.car = car; this.models = models; this.noise = noise; this.patrol = patrol;
+  constructor(car: Drawn, models: Map<string, PackedMesh>, noise: THREE.Texture, patrol = false, rich = false) {
+    this.car = car; this.rich = rich; this.models = models; this.noise = noise; this.patrol = patrol;
     this.sign = patrol ? lightBar(this.flash as unknown as { left: F; right: F }) : null;
     if (patrol) this.color(0xd9dbdc);
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMaterial());
@@ -106,7 +110,7 @@ export class CarView {
   lend(models: Map<string, PackedMesh>): void { this.show = models; this.suits.delete('coupe'); if (this.car.spec.look.shape === 'coupe') this.worn = null; }
   outfit(id: string): THREE.Group { return this.dress(id).group; }
   private luxury(models: Map<string, PackedMesh>, plain: THREE.Mesh, shape: CarShape): Suit {
-    const parts = showParts(models, this.noise, { paint: this.paint as unknown as V3, seed: float(0.004) as unknown as F, ...this.lamps } as never), group = new THREE.Group();
+    const parts = showParts(models, this.noise, { paint: this.paint as unknown as V3, seed: float(0.004) as unknown as F, ...this.lamps, within: this.within } as never), group = new THREE.Group();
     // Руль у этой машины посередине.
     plain.position.set(SHOW.driver[0], SHOW.driver[1], SHOW.driver[2]);
     group.add(...parts.body, ...parts.doors, plain);
@@ -117,22 +121,42 @@ export class CarView {
     if (!suit) {
       const shape = CAR_SHAPES.find((c) => c.id === id)!, { models, noise } = this, classic = shape.id === 'classic', zs = shape.side.map((p) => p[0]), part = (n: string) => packedGeometry(models.get(shape.id + n)!);
       const gate = this.gate as unknown as DoorInputs, inputs = { paint: this.paint as unknown as V3, seed: float(this.patrol ? 0.0112 : 0.004) as unknown as F, ...this.lamps, patrol: this.patrol }, body = part('0'), panes = part('g'), leaf = new THREE.Group();
-      const mat = carMaterial(shape, noise, inputs, true, gate), group = new THREE.Group(), glass = new THREE.Mesh(panes, glassMaterial(shape, noise, gate)), driver = new THREE.Mesh(part('d'), mat);
-      if (id === 'coupe' && this.show) { driver.castShadow = driver.receiveShadow = true; suit = this.luxury(this.show, driver, shape); this.suits.set(id, suit); return suit; }
+      const mat = carMaterial(shape, noise, inputs, true, gate, false, this.within as unknown as F), group = new THREE.Group(), glass = new THREE.Mesh(panes, glassMaterial(shape, noise, gate)), driver = new THREE.Mesh(part('d'), mat);
+      if (id === 'coupe' && this.show) { driver.castShadow = driver.receiveShadow = true; suit = this.luxury(this.show, driver, shape); if (this.rich) this.furnish(suit); this.suits.set(id, suit); return suit; }
       glass.renderOrder = 5;
       for (const m of [new THREE.Mesh(body, mat), driver, glass]) { m.castShadow = m !== glass; m.receiveShadow = true; group.add(m); }
       if (!this.patrol) {
-        const skin = new THREE.Mesh(body, carMaterial(shape, noise, inputs, true, gate, true)), pane = new THREE.Mesh(panes, glassMaterial(shape, noise, gate, true));
+        const skin = new THREE.Mesh(body, carMaterial(shape, noise, inputs, true, gate, true, this.within as unknown as F)), pane = new THREE.Mesh(panes, glassMaterial(shape, noise, gate, true));
         skin.castShadow = skin.receiveShadow = true; pane.renderOrder = 5;
         leaf.add(skin, pane); leaf.visible = false; group.add(leaf);
       }
       const [hx, hy] = middle(shape.head, 0.51, 0.675), [tx, ty] = middle(shape.tail, 0.53, 0.715);
       suit = { shape, group, driver, leaf, wheel: wheelGeometry(1, classic), head: [hx, hy, Math.max(...zs) + 0.03], tail: [tx, ty, Math.min(...zs) - 0.04] };
+      if (this.rich) this.furnish(suit);
       this.suits.set(id, suit);
     }
     return suit;
   }
 
+  private furnish(suit: Suit): Cockpit { const s = new Cockpit(suit.shape, this.noise, suit.doors !== undefined); s.group.visible = false; suit.group.add(s.group); suit.salon = s; return s; }
+  /** Камера в салоне: простые детали прячутся, подробные видны, приборы идут. null — камера снаружи. */
+  indoors(p: Panel | null, dark: number, dt: number): void {
+    const { suit } = this, on = p !== null;
+    this.within.value = on ? 1 : 0;
+    const s = suit.salon ?? (on ? this.furnish(suit) : null);
+    if (s) { s.group.visible = on; if (p) s.update(p, dark, dt); }
+  }
+  /** Глаза водителя в мире. */
+  eyes(out: THREE.Vector3): void { const f = (this.suit.salon ?? this.furnish(this.suit)).fit; out.copy(f.eye); out.y -= this.car.spec.rideHeight; out.applyEuler(this.shell.rotation).applyQuaternion(this.quaternion).add(this.position); }
+  /** Куда ложатся кисти: левая и правая, точки в мире. Руки идут за рулём и перехватывают его на крутом повороте. */
+  grips(out: Float32Array, steer: number): void {
+    const f = (this.suit.salon ?? this.furnish(this.suit)).fit, held = Math.max(-0.7, Math.min(0.7, steer)), v = this.p2;
+    for (const [i, side] of [[0, 1], [3, -1]] as const) {
+      const a = side * 1.38 - held, x = Math.sin(a) * 0.182, y = Math.cos(a) * 0.182;
+      v.set(x + side * 0.045, y - 0.045, -0.06).applyAxisAngle(AXIS, f.tilt).add(f.wheel); v.y -= this.car.spec.rideHeight;
+      v.applyEuler(this.shell.rotation).applyQuaternion(this.quaternion).add(this.position); out[i] = v.x; out[i + 1] = v.y; out[i + 2] = v.z;
+    }
+  }
   /** Кузов той машины, на которой игрок сейчас. */
   private wear(): void {
     const { spec } = this.car, { look } = spec, suit = this.dress(look.shape);

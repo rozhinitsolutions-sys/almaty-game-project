@@ -228,7 +228,7 @@ export const CONFIG = {
     grass: { cell: 0.26, side: 124, rise: 0.1 },
     /** Через сколько метров пересчитывать, какие деревья какой детализации. */
     refresh: 9,
-    fogDensity: 0.00062,
+    fogDensity: 0.00046,
   },
   region: {
     /** До какого расстояния видны мелкие и крупные дома, дороги лентами и отдельные деревья за подробной картой, м. */
@@ -310,10 +310,18 @@ export const CONFIG = {
     nightRate: 0.025,
     declination: 0.14,
   },
-  /** Герои на выбор: тело из tools/build-people.ts, рост, м, цвета: верх, низ, обувь, волосы и оттенок кожи. */
+  /** Герои на выбор: рост, м, волосы, оттенок кожи и гардероб: тело из tools/build-people.ts, обувь и цвета верха и низа. */
   heroes: {
-    man: { body: 'hero', height: 1.78, top: 0x2f3a4c, bottom: 0x39424e, shoes: 0xcfcbc2, hair: 0x1a1411, skin: [0.95, 0.9, 0.84] },
-    woman: { body: 'heroine', height: 1.68, top: 0xd9d2c4, bottom: 0x3b4a60, shoes: 0xdedad2, hair: 0x2a1a12, skin: [0.98, 0.93, 0.88] },
+    man: { height: 1.78, hair: 0x1a1411, skin: [0.95, 0.9, 0.84], wear: [
+      { title: 'Рубашка', body: 'hero', shoes: 0xcfcbc2, colours: [['Синяя', 0x2f3a4c, 0x39424e], ['Белая', 0xdedcd6, 0x26354e], ['Бордовая', 0x5e2529, 0x1b2334], ['Оливковая', 0x4a5138, 0x4a4a48], ['Чёрная', 0x17181b, 0x1b1d22]] },
+      { title: 'Футболка', body: 'heroTee', shoes: 0xdedbd4, colours: [['Белая', 0xe4e2dc, 0x3f5673], ['Чёрная', 0x15171b, 0x26354e], ['Красная', 0x8e2623, 0x1b2334], ['Бирюзовая', 0x1f7f86, 0x3f5673], ['Жёлтая', 0xd29a24, 0x26354e]] },
+      { title: 'Костюм', body: 'heroSuit', shoes: 0x1d1714, colours: [['Синий', 0x202c46, 0x202c46], ['Чёрный', 0x15161a, 0x15161a], ['Серый', 0x5a5d62, 0x5a5d62], ['Коричневый', 0x4a372a, 0x4a372a]] },
+    ] },
+    woman: { height: 1.68, hair: 0x2a1a12, skin: [0.98, 0.93, 0.88], wear: [
+      { title: 'Футболка', body: 'heroine', shoes: 0xdedad2, colours: [['Светлая', 0xd9d2c4, 0x3b4a60], ['Чёрная', 0x15171b, 0x1b2334], ['Коралловая', 0xc4574a, 0x3f5673], ['Бирюзовая', 0x1f7f86, 0x26354e], ['Лавандовая', 0x9488b8, 0x5b7089]] },
+      { title: 'Платье', body: 'heroineDress', shoes: 0x2a2320, colours: [['Красное', 0x8a1f2c, 0x8a1f2c], ['Чёрное', 0x17171c, 0x17171c], ['Синее', 0x24407a, 0x24407a], ['Изумрудное', 0x1c5a48, 0x1c5a48], ['Песочное', 0xb59468, 0xb59468]] },
+      { title: 'Костюм', body: 'heroineSuit', shoes: 0x1d1714, colours: [['Чёрный', 0x17181c, 0x17181c], ['Белый', 0xd8d5cc, 0xd8d5cc], ['Синий', 0x24304c, 0x24304c], ['Пудровый', 0xb5857e, 0xb5857e]] },
+    ] },
   },
   walker: { radius: 0.27, height: 1.78, walk: 1.75, run: 5.4, jump: 4.6, knock: 2.4, reach: 1.7 },
   traffic: {
@@ -545,6 +553,8 @@ export const CONFIG = {
     maxLag: 1.7,
     fov: 58,
     fovSpeedGain: 22,
+    /** С места водителя. */
+    cabFov: 64,
     fovSpeed: 48,
     mouseSensitivity: 0.0032,
     mouseReturnDelay: 1.6,
@@ -658,7 +668,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.65, 'people.bin': 1.82, 'surfaces.webp': 2.00, 'heights.webp': 1.86, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.72, 'people-mask.webp': 0.11 },
+    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.65, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },
@@ -674,7 +684,7 @@ export const CONFIG = {
       vignette: 0.42,
       /** Ступеней экспозиции ниже и выше середины. */
       film: { low: 12.47393, high: 4.026069 },
-      grade: { saturation: 1.12, contrast: 1.14, shadows: [0.97, 1, 1.04], lights: [1.025, 1.0, 0.965] },
+      grade: { saturation: 1.2, contrast: 1.24, shadows: [0.965, 1, 1.045], lights: [1.035, 1.0, 0.95] },
     },
     /** Ступени качества. «Высокое» держит первую, «Авто» начинает со второй и спускается, если кадры не успевают. */
     /** far: дальняя тень, grass: живая трава, crowd: доля машин и прохожих, calm: ближняя тень через кадр. */

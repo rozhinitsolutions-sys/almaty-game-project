@@ -21,7 +21,7 @@ describe('модели', () => {
 
   it('люди: рост, кости и детализация в порядке', () => {
     const { meta, meshes } = load<PeopleMeta>('people.bin');
-    expect(meta.bodies.length).toBe(11);
+    expect(meta.bodies.length).toBe(15);
     for (const b of meta.bodies) {
       expect(b.height).toBeGreaterThan(1.45); expect(b.height).toBeLessThan(1.85);
       expect(b.joints.length).toBe(BONES.length);

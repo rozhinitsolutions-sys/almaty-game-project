@@ -13,8 +13,8 @@ const C = CONFIG.camera, W = CONFIG.camera.walk;
 export interface Craft { readonly yaw: number; readonly pitch: number; readonly bank: number; readonly speed: number; readonly stall: number; readonly onGround: boolean }
 /** Доля отрезка, свободная от стен. */
 export type ClearFraction = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => number;
-export type CameraMode = 'near' | 'far' | 'hood';
-const MODES: readonly CameraMode[] = ['near', 'far', 'hood'];
+export type CameraMode = 'near' | 'far' | 'cab' | 'hood';
+const MODES: readonly CameraMode[] = ['near', 'far', 'cab', 'hood'];
 
 /** Камера преследования: отстаёт при разгоне, смотрит в сторону движения, расширяет угол на скорости. Пешком идёт за плечом. */
 /** За чем едет камера: своя машина или машина друга. */
@@ -31,6 +31,7 @@ export class ChaseCamera {
   private idle = 99;
   private shake = 0;
   private time = 0;
+  private wasYaw = 0;
   private readonly look = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
   private readonly model: WorldModel;
@@ -48,7 +49,12 @@ export class ChaseCamera {
 
   constructor(model: WorldModel, clear: ClearFraction) { this.model = model; this.clear = clear; }
 
-  next(): void { this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]!; }
+  /** wheel: игрок за рулём машины, только там есть вид с места водителя отдельно от капота. */
+  next(wheel = true): void { do this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]!; while (!wheel && this.mode === 'cab'); }
+  /** Камера внутри: в кабине, в салоне, на сиденье. */
+  get inside(): boolean { return this.mode === 'hood' || this.mode === 'cab'; }
+  private sway = 0;
+  private nod = 0;
   /** Куда смотрит камера по горизонтали: по ней идёт герой. */
   get heading(): number { return this.yaw + this.orbitYaw; }
 
@@ -77,7 +83,7 @@ export class ChaseCamera {
   /** В воздухе можно посмотреть прямо под себя. */
   private free = false;
   /** Камера внутри самолёта. */
-  get inCockpit(): boolean { return this.mode === 'hood'; }
+  get inCockpit(): boolean { return this.inside; }
   snapPlane(p: Craft): void {
     this.onFoot = false; this.free = true; this.yaw = p.yaw; this.near = 1; this.smoothSpeed = p.speed;
     this.orbitYaw = this.orbitPitch = this.blend = 0;
@@ -113,11 +119,21 @@ export class ChaseCamera {
     const fov = C.fov + C.fovSpeedGain * smoothstep(0, 1, speed / C.fovSpeed);
     cam.fov += (fov - cam.fov) * damp(4, dt);
 
-    if (this.mode === 'hood') {
-      this.tmp.set(0, car.spec.look.hood[0], car.spec.look.hood[1]).applyQuaternion(quat);
-      if (eye) cam.position.copy(eye); else cam.position.copy(pos).add(this.tmp);
+    if (eye) {
+      // Голова поворачивается за рулём и чуть отстаёт от машины, в зеркала и назад можно посмотреть мышью.
+      const lead = clamp(car.yaw - this.wasYaw, -0.2, 0.2) / Math.max(dt, 1e-3); this.wasYaw = car.yaw;
+      this.sway += (clamp(lead * 0.16, -0.16, 0.16) * smoothstep(1, 6, car.speed) - this.sway) * damp(3.2, dt);
+      this.nod += (clamp((car.speed - this.smoothSpeed) * 0.004, -0.025, 0.025) - this.nod) * damp(5, dt); this.smoothSpeed += (car.speed - this.smoothSpeed) * damp(1.6, dt);
+      const turn = clamp(this.orbitYaw + this.sway, -2.7, 2.7), tip = clamp(-0.16 - this.orbitPitch * 0.8 + this.nod, -1.1, 0.7);
+      cam.near = 0.05; cam.fov += (C.cabFov + 7 * smoothstep(0, 1, speed / C.fovSpeed) - cam.fov) * damp(9, dt);
+      cam.position.copy(eye); cam.up.set(0, 1, 0).applyQuaternion(quat);
+      this.look.set(Math.sin(turn) * Math.cos(tip), Math.sin(tip), Math.cos(turn) * Math.cos(tip)).applyQuaternion(quat).multiplyScalar(20).add(cam.position);
+    } else if (this.inside) {
+      cam.up.set(0, 1, 0);
+      this.tmp.set(0, car.spec.look.hood[0], car.spec.look.hood[1]).applyQuaternion(quat); cam.position.copy(pos).add(this.tmp);
       this.look.set(Math.sin(this.orbitYaw), -0.04 - this.orbitPitch * 0.6, Math.cos(this.orbitYaw)).applyQuaternion(quat).multiplyScalar(20).add(cam.position);
     } else {
+      cam.up.set(0, 1, 0);
       // Половина угла заноса: видно и бок машины, и куда она едет.
       const toward = car.vx > 2 ? car.driftAngle * 0.55 * smoothstep(2, 9, car.speed) : 0;
       this.yaw = wrapAngle(this.yaw + wrapAngle(car.yaw + toward - this.yaw) * damp(C.yawFollow, dt));
@@ -166,7 +182,7 @@ export class ChaseCamera {
     this.tick(dt);
     if (this.idle > C.mouseReturnDelay) { const k = damp(1.8, dt); this.orbitYaw -= this.orbitYaw * k; this.orbitPitch -= this.orbitPitch * k; }
     cam.fov += (F.fov + 9 * smoothstep(25, 95, p.speed) - cam.fov) * damp(3, dt);
-    if (this.mode === 'hood') {
+    if (this.inside) {
       this.tmp.set(F.eye[0]!, F.eye[1]!, F.eye[2]!).applyQuaternion(quat); cam.position.copy(pos).add(this.tmp);
       this.look.set(Math.sin(this.orbitYaw), F.gaze - this.orbitPitch, Math.cos(this.orbitYaw)).applyQuaternion(quat).multiplyScalar(30).add(cam.position);
       cam.up.set(0, 1, 0).applyQuaternion(quat);
@@ -190,7 +206,7 @@ export class ChaseCamera {
 
   /** Кабинка канатки: снаружи по кругу, а «из салона» — от сиденья в окно. */
   ride(pos: THREE.Vector3, dt: number): void {
-    const cam = this.camera, yaw = this.heading, pitch = this.orbitPitch, inside = this.mode === 'hood', dist = inside ? 0 : this.mode === 'far' ? 13 : 7.5, flat = Math.cos(pitch) * dist;
+    const cam = this.camera, yaw = this.heading, pitch = this.orbitPitch, inside = this.inside, dist = inside ? 0 : this.mode === 'far' ? 13 : 7.5, flat = Math.cos(pitch) * dist;
     this.tick(dt);
     cam.up.set(0, 1, 0); cam.fov += (62 - cam.fov) * damp(3, dt);
     cam.position.set(pos.x - Math.sin(yaw) * flat, pos.y + 1.5 + Math.sin(pitch) * dist, pos.z - Math.cos(yaw) * flat);
@@ -200,7 +216,7 @@ export class ChaseCamera {
 
   /** На горках: сзади и сверху или глазами седока. Мышью можно оглядеться. */
   coast(pos: THREE.Vector3, quat: THREE.Quaternion, yaw: number, speed: number, dt: number): void {
-    const cam = this.camera, inside = this.mode === 'hood';
+    const cam = this.camera, inside = this.inside;
     this.tick(dt);
     if (this.idle > C.mouseReturnDelay) { const k = damp(2.2, dt); this.orbitYaw -= this.orbitYaw * k; this.orbitPitch -= this.orbitPitch * k; }
     cam.fov += (64 + 16 * smoothstep(4, 17, speed) - cam.fov) * damp(3, dt);

@@ -1,6 +1,6 @@
 import { cleanName } from '../sim/friends';
 import { CONFIG, type CarId } from '../config';
-import { CARS, choice } from './garage';
+import { CARS, choice, dresser } from './garage';
 import type { Car } from '../sim/car';
 import type { Chute } from '../sim/chute';
 import type { Heli } from '../sim/heli';
@@ -42,8 +42,9 @@ export class Hud {
   /** Отметить в меню машину, на которой игрок. */
   private garage: (id: CarId) => void = () => {};
   private now: () => CarId = () => 'cab';
+  private dress: (hero: Settings['hero']) => void = () => {};
   /** Настройку поменяли не в меню: отметить её и там. */
-  reflect(settings: Settings): void { for (const input of this.menu.querySelectorAll('input')) if (input.type === 'text') input.value = settings.name; else if (input.type === 'radio') input.checked = String(settings[input.name as keyof Settings]) === input.value; }
+  reflect(settings: Settings): void { this.dress(settings.hero); for (const input of this.menu.querySelectorAll('input')) if (input.type === 'text') input.value = settings.name; else if (input.type === 'radio') input.checked = String(settings[input.name as keyof Settings]) === input.value; }
 
   constructor(settings: Settings, on: { change: () => void; restart: () => void; wipe: () => void; plane: () => void; heli: () => void; bench: () => void; close: () => void; car: (id: CarId) => void; now: () => CarId; places: readonly { title: string }[]; go: (i: number) => void }) {
     for (const input of this.menu.querySelectorAll('input')) {
@@ -54,10 +55,13 @@ export class Hud {
       input.addEventListener('input', () => {
         // Значения записаны в разметке меню, поэтому лишних быть не может.
         Object.assign(settings, { [key]: input.type === 'range' || key === 'fpsLimit' ? Number(input.value) : input.value });
+        if (key === 'hero') this.dress(settings.hero);
         saveSettings(settings);
         on.change();
       });
     }
+    this.dress = dresser($('menu-wear'), settings.wear, () => { saveSettings(settings); on.change(); });
+    this.dress(settings.hero);
     this.garage = choice($('menu-cars'), CARS, 'cab', (id) => { this.menu.close(); on.car(id); });
     this.now = on.now;
     $('places').hidden = on.places.length === 0;

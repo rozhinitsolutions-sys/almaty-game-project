@@ -68,7 +68,7 @@ export class FriendsView {
       if (!f.on) { if (b.car) b.car.group.visible = false; if (b.craft) b.craft.visible = false; continue; }
       const { state: s, car } = f, { shape } = car.spec.look, near = Math.hypot(car.pos.x - eye.x, car.pos.z - eye.z) < FAR;
       if (near) this.dress(b, shape);
-      g.hero = s.woman ? 'woman' : 'man';
+      g.hero = s.woman ? 'woman' : 'man'; g.wear = s.wear ?? 0;
       const seen = near && b.ready === shape && b.car !== null, inside = f.mode === CAR;
       if (b.car) {
         b.car.group.visible = seen;

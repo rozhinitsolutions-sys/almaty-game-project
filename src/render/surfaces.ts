@@ -60,7 +60,8 @@ export class Surfaces {
   }
 
   /** Цвет слоя; p в метрах. */
-  tone(layer: number | F, p: V2, metres?: number | F): V3 { return this.pick(this.color, layer, p, metres).rgb; }
+  /** Асфальт темнее, чем на снимке: выцветший он слепит на солнце и съедает тени. */
+  tone(layer: number | F, p: V2, metres?: number | F): V3 { const c = this.pick(this.color, layer, p, metres).rgb as unknown as V3; return layer === SURFACE.asphalt ? (c.mul(vec3(0.68, 0.69, 0.71)) as unknown as V3) : c; }
   /** Наклон (xy), высота (z), затенение (w). */
   bump(layer: number | F, p: V2, metres?: number | F): V4 { return this.pick(this.normal, layer, p, metres); }
   private pick(t: THREE.DataArrayTexture, layer: number | F, p: V2, metres?: number | F): V4 {

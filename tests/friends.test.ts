@@ -16,6 +16,7 @@ describe('друзья по сети', () => {
 
   it('состояние доходит без потерь, а чужой мусор отбрасывается', () => {
     const s = parseState(wire(state({ mode: FOOT, body: Float32Array.of(1.25, 2, 3, 0.5, 4, 1.5, 0, 0) })))!;
+    expect(parseState(wire(state({ wear: 9 })))!.wear).toBe(9); expect(parseState({ ...(wire(state()) as object), e: 'x' })!.wear).toBe(0); expect(parseState({ ...(wire(state()) as object), e: 1e6 })!.wear).toBe(0);
     expect(s.name).toBe('Аня'); expect(s.car).toBe('sport'); expect(s.pose[2]).toBe(20); expect(s.body[0]).toBe(1.25);
     const good = wire(state()) as Record<string, unknown>;
     for (const bad of [null, 5, 'x', [], {}, { ...good, v: 2 }, { ...good, k: [1, 2] }, { ...good, k: Array(12).fill('1') }, { ...good, k: [1e9, ...Array(11).fill(0)] }, { ...good, k: Array(12).fill(0) }, { ...good, c: 'constructor' }, { ...good, c: 99 }, { ...good, m: 1.5 }, { ...good, m: 1 }, { ...good, t: null }]) expect(parseState(bad), JSON.stringify(bad)).toBeNull();

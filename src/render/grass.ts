@@ -14,7 +14,7 @@ const { cell: CELL, side: N, rise: RISE } = CONFIG.city.grass, HALF = (N * CELL)
 /** Цвет газона в точке: общий для земли и травинок, иначе видна граница. */
 export function lawn(noise: THREE.Texture, xz: V2, c: V3): V3 {
   const mid = texture(noise, xz.div(31)).r, large = texture(noise, xz.div(167)).r, dry = smoothstep(0.36, 0.76, mid.mul(0.62).add(large.mul(0.42)));
-  return turfSeason(mix(c.mul(vec3(0.66, 0.84, 0.56)), c.mul(vec3(1.08, 0.98, 0.72)), dry));
+  return turfSeason(mix(c.mul(vec3(0.5, 0.72, 0.38)), c.mul(vec3(0.84, 0.82, 0.52)), dry));
 }
 
 /** Пучок травинок: каждая сужается и наклонена в свою сторону. y от 0 до 1. */

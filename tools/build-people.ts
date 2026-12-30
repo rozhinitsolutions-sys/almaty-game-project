@@ -8,6 +8,8 @@ import sharp from 'sharp';
 import { BONES, PART, PEOPLE_ATLAS as A, type PeopleMeta } from '../src/world/bones.ts';
 import { packModels, type PackedMesh } from '../src/world/models.ts';
 
+/** Светлая одежда, под мышкой у которой тень мягкая. */
+const SOFT = /female_casualsuit01|male_casualsuit04|double-breasted/;
 const DIR = 'tools/raw/makehuman/', RAW = 'tools/raw/people/';
 const text = (f: string) => gunzipSync(readFileSync(`${DIR}${f}.gz`)).toString('utf8');
 
@@ -28,7 +30,7 @@ const FIT_M: [string, number] = ['male-young-averagemuscle-averageweight-idealpr
 /** Одежда, снятая с настоящей ткани: складки остаются с рисунка. */
 const PHOTO = new Set(['male_casualsuit01']);
 const LOOKS: Look[] = [
-  { id: 'hero', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M, ['torso-vshape-decr', 0.35]], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes02', outfit: 'male_casualsuit01', brow: 'eyebrow008', count: 13500 },
+  { id: 'hero', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M, ['torso-vshape-decr', 0.35]], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes02', outfit: 'male_casualsuit01', brow: 'eyebrow008', count: 12000 },
   { id: 'tee', targets: [...YM, FIT_M], skin: 'skin_young_asian_male', hair: 'hair_short04', shoes: 'shoes02', outfit: 'male_casualsuit04', brow: 'eyebrow008' },
   { id: 'shirt', targets: [...MM, FIT_M], skin: 'skin_middleage_asian_male', hair: 'hair_short02', shoes: 'shoes04', outfit: 'male_casualsuit03', brow: 'eyebrow008' },
   { id: 'suit', targets: [...MM, ['universal-male-old-averagemuscle-maxweight', 0.12]], skin: 'skin_middleage_caucasian_male', hair: 'hair_short02', shoes: 'shoes03', outfit: 'toigo_male_double-breasted_suit', brow: 'eyebrow008' },
@@ -38,7 +40,11 @@ const LOOKS: Look[] = [
   { id: 'dress', targets: [['asian-female-young', 0.4], ['caucasian-female-young', 0.6], FIT_F, SLIM], skin: 'skin_young_caucasian_female', hair: 'hair_long01', shoes: 'shoes04', outfit: 'toigo_halter_dress_midi', brow: 'eyebrow001' },
   { id: 'office', targets: [...YF, FIT_F], skin: 'skin_young_asian_female', hair: 'hair_toigo_inverted_bob', shoes: 'shoes03', outfit: 'toigo_female_double-breasted_suit', brow: 'eyebrow001' },
   { id: 'granny', targets: [['asian-female-old', 0.75], ['caucasian-female-old', 0.25], ['universal-female-old-averagemuscle-maxweight', 0.3]], skin: 'skin_old_asian_female', hair: 'hair_bob02', shoes: 'shoes04', outfit: 'female_elegantsuit01', brow: 'eyebrow001' },
-  { id: 'heroine', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes02', outfit: 'female_casualsuit01', brow: 'eyebrow001', count: 13500 },
+  { id: 'heroine', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes02', outfit: 'female_casualsuit01', brow: 'eyebrow001', count: 12000 },
+  { id: 'heroTee', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M, ['torso-vshape-decr', 0.35]], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes02', outfit: 'male_casualsuit04', brow: 'eyebrow008', count: 8000 },
+  { id: 'heroSuit', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M, ['torso-vshape-decr', 0.35]], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes03', outfit: 'toigo_male_double-breasted_suit', brow: 'eyebrow008', count: 8000 },
+  { id: 'heroineDress', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes04', outfit: 'toigo_halter_dress_midi', brow: 'eyebrow001', count: 8000 },
+  { id: 'heroineSuit', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes03', outfit: 'toigo_female_double-breasted_suit', brow: 'eyebrow001', count: 8000 },
 ];
 
 type V3 = [number, number, number];
@@ -361,7 +367,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
             for (const m of [J[at('armL')]!, J[at('armR')]!]) {
               const d = Math.hypot(pa[0] * u + pb[0] * w + pc[0] * v - m[0] * 0.85, pa[1] * u + pb[1] * w + pc[1] * v - m[1] + 0.09, pa[2] * u + pb[2] * w + pc[2] * v - m[2]) / 0.1;
               // У футболки рукав короткий, и густая тень на нём выглядит пятном.
-              if (d < 1) c3 = c3.map((e) => (look.outfit === 'female_casualsuit01' ? e * (0.62 + 0.38 * d * d) : Math.min(e, 0.3) * (0.12 + 0.88 * d * d))) as V3;
+              if (d < 1) c3 = c3.map((e) => (SOFT.test(look.outfit) ? e * (0.62 + 0.38 * d * d) : Math.min(e, 0.3) * (0.12 + 0.88 * d * d))) as V3;
             }
           }
           rgb.set(c3, o * 3); px.push(o);
@@ -435,7 +441,7 @@ export async function buildPeople(): Promise<void> {
   }));
   const bin = gzipSync(packModels(all.flatMap((a) => a.meshes), { bodies: all.map((a) => a.meta) } satisfies PeopleMeta), { level: 9 });
   writeFileSync('public/data/people.bin', bin);
-  const n = all.length, colour = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.rgb))), { raw: { width: A, height: A * n, channels: 3 } }).webp({ quality: 82, effort: 6 }).toFile('public/textures/people.webp');
+  const n = all.length, colour = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.rgb))), { raw: { width: A, height: A * n, channels: 3 } }).webp({ quality: 76, effort: 6 }).toFile('public/textures/people.webp');
   const mask = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.alpha))), { raw: { width: A, height: A * n, channels: 1 } }).webp({ quality: 70, effort: 6 }).toFile('public/textures/people-mask.webp');
   console.log('people.bin', (bin.byteLength / 1024).toFixed(0), 'КБ, рисунки', (colour.size / 1024).toFixed(0), '+', (mask.size / 1024).toFixed(0), 'КБ');
 }

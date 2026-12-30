@@ -13,6 +13,8 @@ function skyMaterial(noise: THREE.Texture, plain: boolean): THREE.MeshBasicNodeM
   const d = normalize(positionLocal);
   const el = max(d.y, 0.0005).asin();
   let c: V3Node = horizon(d, el);
+  // Синева гуще: иначе небо сливается с дымкой.
+  c = mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, plain ? 1 : 1.28).max(0) as unknown as V3Node;
   const low = smoothstep(0.02, 0.3, d.y);
   // Облака: слой на высоте, у горизонта сплющивается в полосы.
   const p = d.xz.div(d.y.add(0.12)).add(vec2(U.time.mul(0.0012), U.time.mul(0.0005)));
@@ -162,7 +164,7 @@ export class Daylight {
       dir.normalize();
       const top = Math.max(s[0], s[1], s[2], 1e-4);
       light.color.setRGB(s[0] / top, s[1] / top, s[2] / top);
-      light.intensity = 5.2 * top * clamp((sy + 0.02) / 0.07, 0, 1);
+      light.intensity = 6.1 * top * clamp((sy + 0.02) / 0.07, 0, 1);
     } else {
       dir.copy(U.moon.value);
       light.color.setRGB(0.62, 0.75, 1);
@@ -173,6 +175,7 @@ export class Daylight {
     this.clouds();
     this.smog();
     // Глаз привыкает к темноте.
-    this.exposure = lerp(0.95, 2.4, sstep(0.16, -0.12, sy));
+    // На закате свет слабеет раньше, чем темнеет небо: глаз успевает привыкнуть.
+    this.exposure = lerp(1, 2.3, sstep(0.16, -0.12, sy)) + 0.75 * sstep(0.34, 0.12, sy) * sstep(-0.1, 0.06, sy);
   }
 }

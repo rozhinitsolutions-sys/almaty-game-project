@@ -1,5 +1,5 @@
 import { CONFIG, type CarId } from '../config';
-import { ABOUT, CARS, choice, HEROES, RIDES, WINGS, type Ride } from './garage';
+import { ABOUT, CARS, choice, dresser, HEROES, RIDES, WINGS, type Ride } from './garage';
 import type { Settings } from './settings';
 import { rivalOf } from './share';
 import { progress } from '../world/progress';
@@ -37,7 +37,7 @@ export class StartScreen {
     if (text !== this.state.textContent) this.state.textContent = text;
   }
 
-  ready(save: Save | null, look: { name: string; hero: Settings['hero']; car: CarId }, on: { name: (text: string) => void; hero: (id: Settings['hero']) => void; car: (id: CarId) => void; play: (place: string, ride: Ride) => void; fresh: (place: string, ride: Ride) => void; settings: () => void; help: () => void }): void {
+  ready(save: Save | null, look: { name: string; hero: Settings['hero']; wear: Settings['wear']; car: CarId }, on: { name: (text: string) => void; hero: (id: Settings['hero']) => void; wear: () => void; car: (id: CarId) => void; play: (place: string, ride: Ride) => void; fresh: (place: string, ride: Ride) => void; settings: () => void; help: () => void }): void {
     const play = $<HTMLButtonElement>('start-play'), fresh = $<HTMLButtonElement>('start-fresh'), note = $('start-saved');
     this.root.classList.add('ready');
     this.menu.hidden = false;
@@ -63,7 +63,9 @@ export class StartScreen {
     choice($('start-ride'), RIDES, ride, mount);
     mount(ride);
     // Герой и машина: камера подходит к ним, как только игрок начал выбирать.
-    choice($('start-hero'), HEROES, look.hero, on.hero);
+    const dress = dresser($('start-wear'), look.wear, on.wear);
+    dress(look.hero);
+    choice($('start-hero'), HEROES, look.hero, (id) => { dress(id); on.hero(id); });
     const car = (id: CarId) => { now = id; about.textContent = ABOUT[id][1]; };
     choice($('start-car'), CARS, look.car, (id) => { car(id); on.car(id); });
     car(look.car);
