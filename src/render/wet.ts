@@ -26,7 +26,7 @@ export const wetShine = (noise: THREE.Texture, n: V3, damp: F, pool: F): V3 => F
   If(U.wet.greaterThan(0.01), () => {
     const v = normalize(cameraPosition.sub(positionWorld)), far = smoothstep(70, 20, length(cameraPosition.sub(positionWorld))), wave = drops(positionWorld.xz).mul(U.rain).mul(far).mul(0.13);
     const m = normalize(mix(n, vec3(wave.x, 1, wave.y), pool)), graze = pow(float(1).sub(max(dot(m, v), 0)), 5), r = reflect(v.negate(), m), up = normalize(vec3(r.x, max(r.y, 0.012), r.z)) as unknown as V3;
-    out.assign(around(noise, up).mul(graze.mul(0.88).add(0.055)).mul(damp.mul(0.6).mul(pool.oneMinus()).add(pool.mul(0.95))));
+    out.assign(around(noise, up, true).mul(graze.mul(0.88).add(0.055)).mul(damp.mul(0.6).mul(pool.oneMinus()).add(pool.mul(0.95))));
   });
   return out;
 })() as unknown as V3;

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { cameraPosition, clamp, dot, exp, float, Fn, fwidth, If, length, log, max, mix, normalize, normalWorld, positionWorld, pow, smoothstep, step, texture, uniform, vec2, vec3 } from 'three/tsl';
+import { cameraPosition, clamp, dot, exp, float, Fn, fwidth, If, length, log, max, mix, normalize, normalWorld, positionWorld, pow, smoothstep, step, texture, uniform, vec2, vec3, cubeTexture } from 'three/tsl';
 import { CONFIG } from '../config';
 import { SKY_H, SKY_W } from './atmosphere';
 
@@ -183,24 +183,32 @@ export const farSun = (up: F, out?: V3): F => {
   const p = out ? positionWorld.xz.add(out.xz.mul(2.6)) : positionWorld.xz;
   return smoothstep(-1.2, 1.6, up.sub(texture(shadeMap, p.sub(cityAt).div(citySize)).r.mul(TALL))).max(within(p as unknown as V2).oneMinus().max(U.aloft.mul(0.72)));
 };
+/** Живая картинка улицы вокруг игрока (`surround.ts`): откуда снята и на сколько метров вокруг годится. reach 0 — её нет. */
+export const LIVE = { map: cubeTexture(new THREE.CubeRenderTarget(1, { type: THREE.HalfFloatType, depthBuffer: false }).texture as unknown as THREE.CubeTexture), at: uniform(new THREE.Vector3()), reach: uniform(0) };
 /**
  * Что отражается в лаке, хроме и стекле: небо, под ним контур домов и деревьев, внизу асфальт.
  * Контур едет вместе с машиной: чем теснее улица, тем он выше. Ночью в отражениях горят фонари.
  */
-export const around = (noise: THREE.Texture, R: V3): V3 => {
+export const around = (noise: THREE.Texture, R: V3, even = false): V3 => {
+  // even: размытие одно для всех точек. На ряби его нельзя выбирать по соседним пикселям: видны квадраты.
+  const mip = (t: ReturnType<typeof texture>, soft: number) => (even ? t.level(float(soft + 1.5)) : t.bias(float(soft))) as unknown as V4;
   const seen = texture(openMap, positionWorld.xz.sub(cityAt).div(citySize)).r, o = mix(seen, float(1), U.aloft.max(within(positionWorld.xz).oneMinus())), flat = length(R.xz).max(0.03), rise = R.y.div(flat), az = R.xz.div(flat) as unknown as V2;
-  const big = texture(noise, az.mul(0.34).add(positionWorld.xz.div(67))).bias(float(2)).r, small = texture(noise, az.mul(1.6).add(positionWorld.xz.div(29))).bias(float(3)).r;
+  const big = mip(texture(noise, az.mul(0.34).add(positionWorld.xz.div(67))), 2).r, small = mip(texture(noise, az.mul(1.6).add(positionWorld.xz.div(29))), 3).r;
   // Стены и кроны пёстрые и по высоте, иначе на капоте тянутся полосы.
-  const patch = texture(noise, az.mul(1.1).add(positionWorld.xz.div(41)).add(vec2(rise.mul(0.9), rise.mul(-0.7)).clamp(-2, 2)) as unknown as V2).bias(float(3)).r;
+  const patch = mip(texture(noise, az.mul(1.1).add(positionWorld.xz.div(41)).add(vec2(rise.mul(0.9), rise.mul(-0.7)).clamp(-2, 2)) as unknown as V2), 3).r;
   // На узких и гнутых деталях отражение меняется за пиксель: там контур размывается.
-  const blur = fwidth(R.x).add(fwidth(R.y)).add(fwidth(R.z)).mul(0.8).clamp(0, 1.5);
+  const blur = even ? float(0.35) : fwidth(R.x).add(fwidth(R.y)).add(fwidth(R.z)).mul(0.8).clamp(0, 1.5);
   const top = float(1).sub(o).mul(1.7).add(0.1).mul(big.mul(1.7).sub(0.1)).add(small.sub(0.5).mul(0.16)).sub(U.aloft.mul(0.25));
   const wall = U.key.mul(0.24).add(U.sky.mul(0.5)).mul(mix(vec3(0.075, 0.1, 0.04), vec3(0.36, 0.32, 0.26), smoothstep(0.3, 0.7, patch)));
   const road = U.key.mul(max(U.keyDir.y, 0)).mul(o).mul(0.09).add(U.sky.mul(0.11));
-  const far = texture(lampMap, positionWorld.xz.add(az.mul(13)).sub(U.lampAt).div(LAMP_SIZE)).rgb, near = texture(lampMap, positionWorld.xz.add(az.mul(2.5)).sub(U.lampAt).div(LAMP_SIZE)).rgb;
+  const far = texture(lampMap, positionWorld.xz.add(az.mul(13)).sub(U.lampAt).div(LAMP_SIZE)).level(float(0)).rgb, near = texture(lampMap, positionWorld.xz.add(az.mul(2.5)).sub(U.lampAt).div(LAMP_SIZE)).level(float(0)).rgb;
   const glint = far.mul(smoothstep(0.32, 0, rise.sub(0.55).abs())).mul(smoothstep(0.46, 0.72, patch)).mul(4);
   const upper = mix(wall, horizon(R, max(R.y, 0.0005).asin()), smoothstep(blur.add(0.2).negate(), blur.add(0.28), rise.sub(top))).add(glint.add(vec3(0.011, 0.0085, 0.0065)).mul(U.night));
-  return mix(upper, road.add(near.mul(U.night).mul(0.5)), smoothstep(0.03, -0.06, R.y));
+  const guess = mix(upper, road.add(near.mul(U.night).mul(0.5)), smoothstep(0.03, -0.06, R.y));
+  // Рядом с игроком вместо расчёта настоящая улица. Поправка на место: стены и деревья стоят примерно в HIT метрах.
+  const HIT = 14, off = positionWorld.sub(LIVE.at), away = length(off), dir = R.mul(HIT).add(off.div(away.div(HIT).add(1)));
+  const hit = LIVE.map.sample(dir), shot = (even ? hit.level(float(1)) : hit).rgb as unknown as V3, fit = smoothstep(LIVE.reach, LIVE.reach.mul(0.55), away).mul(step(0.5, LIVE.reach)).mul(smoothstep(-0.4, -0.16, R.y)).mul(smoothstep(-0.55, -0.3, dir.y.div(length(dir))));
+  return mix(guess, shot, fit);
 };
 /** Свет, отражённый от освещённых солнцем стен и земли: чем меньше видно неба, тем его больше. */
 export const bounce = (albedo: V3, open: F): V3 => {

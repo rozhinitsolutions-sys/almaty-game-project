@@ -25,6 +25,7 @@ import { Airlift } from './airlift';
 import { Race } from './race';
 import { Hail } from './hail';
 import { Rally } from './rally';
+import { Quests } from './quests';
 import type { Season } from './season';
 import { Weather } from './weather';
 import { Taxi } from './taxi';
@@ -57,6 +58,7 @@ export class Simulation {
   readonly race: Race | null = null;
   /** Гонка с друзьями по улицам. */
   readonly rally: Rally | null = null;
+  readonly quests: Quests | null = null;
   /** Такси для друзей. */
   readonly hail: Hail | null = null;
   /** Машины, краска и лицензия игрока. */
@@ -156,6 +158,7 @@ export class Simulation {
       const { purse, places } = this.taxi;
       this.career = new Career(purse, this.car); this.stunts = new Stunts(this.car, purse);
       this.rally = new Rally(this.friends, places.router, this.car, (x, z, yaw) => model.roadAt(x, z, yaw));
+      this.quests = new Quests(this.car, this.taxi, this.rally, this.stunts);
       this.guide = new Guide(places.router, this.car, this.race?.start ?? start);
       this.hail = new Hail(this.friends, places.router, this.guide, purse);
       this.police = new Police(model, this.physics, places.router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, purse, seed);
@@ -263,6 +266,8 @@ export class Simulation {
     this.fares();
     this.taxi?.step(this.inCar && this.leaving <= 0 && !this.busy, this.clock.night, p.x, p.z);
     this.errands();
+    // Идём или едем: смотрим, что за место рядом. С воздуха город не открывается.
+    this.quests?.step(this.inCar && this.leaving <= 0 && !this.rally?.held, this.inCar || this.onFoot || mode === 'ride', this.clock.night, p.x, p.z);
     this.propPrev.set(this.propCurr);
     this.readProps();
     if (aloft || mode === 'cabin' || mode === 'ride') return;

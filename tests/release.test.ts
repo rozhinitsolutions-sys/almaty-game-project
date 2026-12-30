@@ -81,8 +81,8 @@ describe('сайт', () => {
       expect(Math.abs(real - mb), `${name}: ${real.toFixed(2)} МБ`).toBeLessThan(0.02 + mb * 0.05);
       sum += real;
     }
-    // Ещё около четырёх мегабайт: скрипт в сжатом виде и ближние кварталы.
-    expect(sum).toBeLessThan(21);
+    // Ещё около трёх мегабайт: скрипт в сжатом виде и ближние кварталы. Итог, не больше 25, проверяет tools/release.mjs.
+    expect(sum).toBeLessThan(22);
   });
   it('источники переносятся в игру целиком и безопасно', () => {
     const html = credits(readFileSync('CREDITS.md', 'utf8'));

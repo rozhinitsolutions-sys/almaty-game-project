@@ -418,12 +418,16 @@ export const CONFIG = {
   rally: {
     /** Гонки с друзьями. from: x, z и курс, to: финиш. Путь между ними прокладывает навигатор, у всех одинаково. */
     courses: [
-      { title: 'Проспект Абая', about: 'прямая для скорости', from: [-3800, 2560, 1.6], to: [900, 2130] },
-      { title: 'Аль-Фараби', about: 'мимо башен на запад', from: [1590, 3657, -1.5], to: [-2541, 6590] },
-      { title: 'Центр', about: 'короткая, пять поворотов', from: [-328, 2248, 1.6], to: [927, 0] },
-      { title: 'Подъём по Достыку', about: 'всё время в гору', from: [1040, 1500, 0.1], to: [2997, 6612] },
-      { title: 'Медеу — Шымбулак', about: 'горный серпантин', from: [9500, 11600, 0.6], to: [11110, 14796] },
-    ] as readonly { title: string; about: string; from: readonly [number, number, number]; to: readonly [number, number] }[],
+      { title: 'Проспект Абая', about: 'прямая для скорости', from: [-3800, 2560, 1.6], to: [900, 2130], pace: 27 },
+      { title: 'Аль-Фараби', about: 'мимо башен на запад', from: [1590, 3657, -1.5], to: [-2541, 6590], pace: 29 },
+      { title: 'Центр', about: 'короткая, пять поворотов', from: [-328, 2248, 1.6], to: [927, 0], pace: 20 },
+      { title: 'Подъём по Достыку', about: 'всё время в гору', from: [1040, 1500, 0.1], to: [2997, 6612], pace: 24 },
+      { title: 'Медеу — Шымбулак', about: 'горный серпантин', from: [9500, 11600, 0.6], to: [11110, 14796], pace: 17 },
+      { title: 'Большой Аль-Фараби', about: 'через весь город под горами', from: [1590, 3657, -1.5], to: [-5500, 7330], pace: 29 },
+      { title: 'Розыбакиева в гору', about: 'вся улица снизу вверх, к предгорьям', from: [-4327.7, 2557.9, 0], to: [-4043, 7466], pace: 24 },
+    ] as readonly { title: string; about: string; from: readonly [number, number, number]; to: readonly [number, number]; pace: number }[],
+    /** Заезд в одиночку: золото за среднюю скорость pace, м/с; серебро и бронза во столько раз медленнее. Призы, ₸, и за новый рекорд. */
+    medals: [1, 1.25, 1.7], solo: [12000, 6000, 3000], better: 1500,
     /** Линия старта от начала пути и финиш до его конца, м. На решётке по двое: ряд row, от оси side. */
     line: 46, tail: 70, row: 9, side: 1.9,
     /** От команды хозяина до старта, с. Столько ждут остальных после первого на финише. Дольше longest не ездят. */
@@ -432,6 +436,45 @@ export const CONFIG = {
     settle: 1.5, prize: [8000, 4000, 2000],
     /** Доля обычных прохожих, пока идёт гонка. Машин на улицах нет. */
     people: 0.6,
+  },
+  quests: {
+    /** Задания дня: три из этого списка. goal: м, очки, км/ч или разы. */
+    kinds: {
+      drift: { title: 'Набрать очки в заносах', goal: 2500, pay: 4000 },
+      slide: { title: 'Один занос на 600 очков', goal: 600, pay: 3500 },
+      speed: { title: 'Разогнаться до 150 км/ч', goal: 150, pay: 2500 },
+      road: { title: 'Проехать за рулём', goal: 15000, pay: 3000 },
+      clean: { title: 'Проехать без единого удара', goal: 4000, pay: 4000 },
+      night: { title: 'Проехать по ночному городу', goal: 5000, pay: 3000 },
+      rides: { title: 'Отвезти пассажиров', goal: 3, pay: 4000 },
+      visit: { title: 'Побывать в известных местах', goal: 3, pay: 3500 },
+      medal: { title: 'Взять медаль в заезде на время', goal: 1, pay: 5000 },
+    },
+    /** За все три, ₸, и до скольких дней подряд награда растёт. */
+    all: 8000, streak: 5,
+    /** Удар сильнее этого прерывает чистую езду, м/с. */
+    hit: 1.2,
+    /** Места города: подойти ближе near, м. За каждое новое и за все сразу, ₸. */
+    near: 90, found: 2000, every: 60000,
+    spots: [
+      { id: 'arbat', title: 'Арбат', at: [-60, 29] },
+      { id: 'abay', title: 'Проспект Абая', at: [-328, 2248] },
+      { id: 'towers', title: 'Башни на Аль-Фараби', at: [-384, 4172] },
+      { id: 'dostyk', title: 'Проспект Достык', at: [1184, 2699] },
+      { id: 'timiryazev', title: 'Университет на Тимирязева', at: [-2251, 3943] },
+      { id: 'museum', title: 'Центральный музей', at: [595, 2935] },
+      { id: 'esentai', title: 'Набережная Есентая', at: [-1700, 3200] },
+      { id: 'almatinka', title: 'Большая Алматинка', at: [-4690, 5106] },
+      { id: 'mall', title: 'Торговый центр на Розыбакиева', at: [-4020, 6640] },
+      { id: 'heights', title: 'Верх Розыбакиева', at: [-4063, 7551] },
+      { id: 'circus', title: 'Цирк и театр', at: [-2030, 2420] },
+      { id: 'stadium', title: 'Центральный стадион', at: [-1531, 2495] },
+      { id: 'terrenkur', title: 'Теренкур', at: [1558, 3048] },
+      { id: 'sairan', title: 'Озеро Сайран', at: [-6330, 1560] },
+      { id: 'koktobe', title: 'Парк на Кок-Тобе', at: [2680, 3166] },
+      { id: 'medeu', title: 'Каток Медеу', at: [9500, 11600] },
+      { id: 'shymbulak', title: 'Шымбулак', at: [11110, 14796] },
+    ] as readonly { id: string; title: string; at: readonly [number, number] }[],
   },
   season: {
     /** Сцепление шин с дорогой: зимой накатанный снег. Насколько медленнее едет поток. */
@@ -668,7 +711,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
+    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },
@@ -682,22 +725,28 @@ export const CONFIG = {
       aoRadius: 1.1, aoRadiusFar: 4.5, aoFar: 160, aoPower: 1.55,
       bloomLevels: 6, bloomMax: 60, bloomSpread: 0.72, bloomDay: 0.035, bloomNight: 0.085,
       vignette: 0.42,
+      /** Усиление мелких деталей. */
+      sharp: 0.16,
+      /** Лучи солнца: проб, доля пути до солнца, с какого расстояния видно небо, м, как быстро гаснут от солнца, толщина воздуха, м, сила и прибавка у горизонта. */
+      rays: { steps: 20, length: 0.85, sky: 1500, focus: 2.1, air: 60, power: 0.17, low: 1.6 },
       /** Ступеней экспозиции ниже и выше середины. */
       film: { low: 12.47393, high: 4.026069 },
       grade: { saturation: 1.2, contrast: 1.24, shadows: [0.965, 1, 1.045], lights: [1.035, 1.0, 0.95] },
     },
     /** Зеркала в салоне: полоса с видом назад, тангенсы половин её обзора, дальность; out и down — куда смотрят наружные, radius — их выпуклость, м. */
     mirrors: { size: [1024, 392], lens: [0.72, 0.275], far: 50000, height: 1.2, out: 0.15, down: -0.055, radius: 1.25, cars: 150, people: 60 },
+    /** Живые отражения: сторона грани, дальность, предел яркости, на сколько метров вокруг годятся, после какого скачка снимаются заново, высота камеры. */
+    surround: { size: 256, near: 0.4, far: 50000, most: 40, reach: 48, lost: 40, height: 1.5 },
     /** Ступени качества. «Высокое» держит первую, «Авто» начинает со второй и спускается, если кадры не успевают. */
-    /** far: дальняя тень, grass: живая трава, crowd: доля машин и прохожих, calm: ближняя тень через кадр, mirrors: зеркала раз в столько кадров, 0 — без улицы. */
+    /** far: дальняя тень, grass: живая трава, crowd: доля машин и прохожих, calm: ближняя тень через кадр, probe: грань живого отражения раз в столько кадров (0 — расчёт), shafts: лучи солнца, mirrors: зеркала раз в столько кадров, 0 — без улицы. */
     tiers: [
-      { ratio: 1.5, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
-      { ratio: 1.25, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
-      { ratio: 1, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
-      { ratio: 1, samples: 4, ao: false, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
-      { ratio: 0.85, samples: 4, ao: false, bloom: true, far: false, grass: false, calm: false, crowd: 0.8, mirrors: 2 },
-      { ratio: 0.7, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: false, crowd: 0.6, mirrors: 3 },
-      { ratio: 0.5, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: true, crowd: 0.35, mirrors: 0 },
+      { ratio: 1.5, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2, probe: 2, shafts: true },
+      { ratio: 1.25, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2, probe: 2, shafts: true },
+      { ratio: 1, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2, probe: 3, shafts: true },
+      { ratio: 1, samples: 4, ao: false, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2, probe: 4, shafts: true },
+      { ratio: 0.85, samples: 4, ao: false, bloom: true, far: false, grass: false, calm: false, crowd: 0.8, mirrors: 2, probe: 0, shafts: false },
+      { ratio: 0.7, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: false, crowd: 0.6, mirrors: 3, probe: 0, shafts: false },
+      { ratio: 0.5, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: true, crowd: 0.35, mirrors: 0, probe: 0, shafts: false },
     ],
     /** Настройка «Машины и люди». */
     crowds: { full: 1, half: 0.55, few: 0.2 },

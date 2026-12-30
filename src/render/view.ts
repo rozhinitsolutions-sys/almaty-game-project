@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { fog, max, positionWorld } from 'three/tsl';
 import { CONFIG } from '../config';
 import { REAR } from './mirrors';
+import { Surround } from './surround';
 import type { Simulation } from '../sim/simulation';
 import type { PeopleMeta } from '../world/bones';
 import { clamp } from '../world/math';
@@ -209,6 +210,7 @@ export class View {
     scene.add(this.friends.group);
     this.use(R.autoTier, true, true);
     this.unseen.push(this.grass?.mesh, this.fall.mesh, this.rain.mesh);
+    this.blind.push(...this.unseen, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.smoke.mesh, this.glows.mesh);
     this.resize();
   }
 
@@ -266,7 +268,7 @@ export class View {
       await this.renderer.compileAsync(this.scene, this.chase.camera, null, (e: ProgressEvent) => onProgress(e.loaded / Math.max(1, e.total)));
     } catch (e) { console.warn('Материалы готовятся по одному:', e); } finally { this.renderer.setRenderTarget(null); }
     this.render();
-    this.rear(true);
+    this.rear(true); this.reflections(true);
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     for (const o of empty) o.count = 0;
@@ -345,24 +347,37 @@ export class View {
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     this.post.set(t);
     this.shadow.wide = far && t.far; this.shadow.calm = t.calm;
-    this.lush = grass && t.grass; this.mirrors = t.mirrors;
+    this.lush = grass && t.grass; this.mirrors = t.mirrors; this.probe = t.probe;
     if (this.grass && !this.lush) this.grass.mesh.visible = false;
   }
   private lush = true;
   /** Зеркала рисуются раз в столько кадров, 0 — не рисуются. */
   private mirrors = 1;
+  /** Живые отражения: грань раз в столько кадров. */
+  private probe = 0;
+  private readonly surround = new Surround();
+  private readonly blind: (THREE.Object3D | undefined)[] = [];
+  private readonly centre = new THREE.Vector3();
   private readonly unseen: (THREE.Object3D | undefined)[] = [];
   /** Вид назад для зеркал салона, если камера внутри. */
   get glancing(): boolean { return this.mirrors > 0 && (this.car.cabin !== null || this.hosted !== null); }
-  private rear(force = false): void {
+  /** Улица вокруг игрока для отражений. С высоты и в кадр с зеркалами не рисуется. */
+  private reflections(force = false): void {
+    const { focus } = this, high = U.aloft.value > 0.3;
+    this.shadow.still = true;
+    this.surround.update(this.renderer, this.scene, this.centre.set(focus.x, focus.y + CONFIG.render.surround.height, focus.z), this.blind, high && !force ? 0 : this.probe);
+    this.shadow.still = false;
+  }
+  private rear(force = false): boolean {
     const own = this.hosted ?? this.car, cabin = own?.cabin;
-    if (!cabin) { REAR.fresh(); if (!force) return; }
+    if (!cabin) { REAR.fresh(); if (!force) return false; }
     const eye = this.chase.camera.position, on = this.mirrors > 0 || force;
     cabin?.look(eye, on);
-    if (!on) return;
+    if (!on) return false;
     this.shadow.still = true;
-    REAR.render(this.renderer, this.scene, own.group, cabin?.group ?? this.car.group, cabin?.stern ?? -1.5, this.unseen, Math.max(1, this.mirrors));
+    const drawn = REAR.render(this.renderer, this.scene, own.group, cabin?.group ?? this.car.group, cabin?.stern ?? -1.5, this.unseen, Math.max(1, this.mirrors));
     this.shadow.still = false;
+    return drawn;
   }
 
   get tiles(): number { return this.city?.tileCount ?? 0; }
@@ -553,7 +568,7 @@ export class View {
 
   render(): void {
     this.surroundings();
-    this.rear();
+    if (!this.rear()) this.reflections();
     this.post.render(this.renderer, this.scene, this.chase.camera);
   }
 }

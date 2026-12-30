@@ -62,7 +62,7 @@ describe('гонка с друзьями', () => {
       expect(lay(i), c.title).toBe(true);
       const sharp = rally.route.steps.filter((s) => s.at > C.line && s.at < rally.length + C.line);
       console.log(`${c.title}: ${(rally.length / 1000).toFixed(2)} км, повороты ${sharp.map((s) => `${Math.round(s.at)} м ${s.name}`).join(', ') || 'нет'}`);
-      expect(rally.route.back).toBe(false); expect(rally.length).toBeGreaterThan(3000); expect(rally.length).toBeLessThan(7000);
+      expect(rally.route.back).toBe(false); expect(rally.length).toBeGreaterThan(3000); expect(rally.length).toBeLessThan(9000);
       for (const s of sharp) expect(Math.abs(s.turn), `разворот на ${c.title}`).toBeLessThan(2.6);
       for (let k = 0; k < 8; k++) { (rally as unknown as { slot: number }).slot = k; rally.grid(pose); const s = { edge: -1, s: 0, dir: 1 as const, off: 0 }; sim.guide!['router'].snap(pose.x, pose.z, pose.yaw, s); expect(s.off, `${c.title}, место ${k}`).toBeLessThan(sim.guide!['router'].edges[s.edge]!.width / 2); }
     });

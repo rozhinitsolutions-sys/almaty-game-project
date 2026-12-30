@@ -2,6 +2,7 @@ import { CONFIG, type CarId } from '../config';
 import { PARTS } from '../sim/tuning';
 import { CAR_IDS } from '../sim/career';
 import type { Best } from '../sim/race';
+import type { QuestSave } from '../sim/quests';
 import type { Simulation } from '../sim/simulation';
 import type { Purse, Receipt } from '../sim/taxi';
 
@@ -32,7 +33,7 @@ export function parseSave(raw: string | null): Save | null {
 }
 export function loadSave(): Save | null { try { return parseSave(localStorage.getItem(KEY)); } catch { return null; } }
 export function writeSave(s: Save): boolean { try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; } }
-export function clearSave(): void { try { localStorage.removeItem(KEY); localStorage.removeItem(RACE); } catch { /* хранилище недоступно */ } }
+export function clearSave(): void { try { localStorage.removeItem(KEY); localStorage.removeItem(RACE); localStorage.removeItem(QUESTS); } catch { /* хранилище недоступно */ } }
 
 export function snapshot(sim: Simulation): Save | null {
   const { taxi, car, clock, career, police } = sim;
@@ -48,6 +49,31 @@ export function restore(sim: Simulation, s: Save): void {
   sim.clock.hours = s.hours;
   sim.career?.recall(s.car, s.paints, s.licence, s.tune);
   if (sim.police) sim.police.fine = s.fine;
+}
+
+const QUESTS = 'almaty.quests.v1';
+type Laps = ({ time: number; medal: number } | null)[];
+/** Задания, открытые места и рекорды заездов. Испорченное отбрасывается целиком. */
+export function parseQuests(raw: string | null): { quests: QuestSave; laps: Laps } | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>, day = num(o.day, 0, 1e6), seen = num(o.seen, 0, 2 ** 31), streak = num(o.streak, 0, 1e5), last = num(o.last, 0, 1e6), { count, paid, spots, laps } = o;
+    if (day === null || seen === null || streak === null || last === null || !Array.isArray(count) || count.length !== 3 || count.some((v) => num(v, 0, 1e9) === null) || !Array.isArray(paid) || paid.length !== 3 || !Array.isArray(spots) || !Array.isArray(laps)) return null;
+    return {
+      quests: { day, seen, streak, last, count: count as number[], paid: paid.map((v) => v === true), spots: spots.filter((v): v is string => typeof v === 'string').slice(0, 100) },
+      laps: CONFIG.rally.courses.map((_, i) => { const q = laps[i] as unknown[] | null, time = num(q?.[0], 5, CONFIG.rally.longest), medal = num(q?.[1], 0, 3); return time === null || medal === null ? null : { time, medal: Math.round(medal) }; }),
+    };
+  } catch { return null; }
+}
+export function loadQuests(sim: Simulation): void {
+  let s: ReturnType<typeof parseQuests> = null;
+  try { s = parseQuests(localStorage.getItem(QUESTS)); } catch { /* хранилище недоступно */ }
+  if (!s || !sim.quests || !sim.rally) return;
+  sim.quests.recall(s.quests); s.laps.forEach((l, i) => { sim.rally!.records[i] = l; });
+}
+export function writeQuests(sim: Simulation): void {
+  if (!sim.quests || !sim.rally) return;
+  try { localStorage.setItem(QUESTS, JSON.stringify({ ...sim.quests.save(), laps: sim.rally.records.map((r) => (r ? [Math.round(r.time * 100) / 100, r.medal] : null)) })); } catch { /* места нет: дела живут до закрытия вкладки */ }
 }
 
 const RACE = 'almaty.race.v1';

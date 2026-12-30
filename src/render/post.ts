@@ -4,7 +4,7 @@ import { CONFIG } from '../config';
 import { U, type F, type V2, type V3, type V4 } from './light';
 
 const P = CONFIG.render.post;
-export interface PostLevel { samples: number; ao: boolean; bloom: boolean }
+export interface PostLevel { samples: number; ao: boolean; bloom: boolean; shafts: boolean }
 
 const target = (type: THREE.TextureDataType, format: THREE.PixelFormat, filter: THREE.MagnificationTextureFilter = THREE.LinearFilter): THREE.RenderTarget => {
   const t = new THREE.RenderTarget(1, 1, { type, format, depthBuffer: false, minFilter: filter as THREE.MinificationTextureFilter, magFilter: filter });
@@ -34,8 +34,14 @@ export class Post {
   private readonly full = uniform(new THREE.Vector2(1, 1));
   private readonly half = uniform(new THREE.Vector2(1, 1));
   private readonly bloomK = uniform(0.05);
+  /** Лучи солнца: место солнца на экране, их цвет (ноль — нет), мелкий лист. */
+  private readonly rays = target(THREE.UnsignedByteType, THREE.RGFormat);
+  private readonly sunAt = uniform(new THREE.Vector2(0.5, 0.5));
+  private readonly rayColour = uniform(new THREE.Vector3());
+  private readonly aspect = uniform(1.6);
+  private readonly sight = new THREE.Vector3();
   private readonly aoOn = uniform(1);
-  private readonly mats: { linear: THREE.NodeMaterial; ao: THREE.NodeMaterial; blurX: THREE.NodeMaterial; blurY: THREE.NodeMaterial; down: THREE.NodeMaterial[]; up: THREE.NodeMaterial[]; out: THREE.NodeMaterial };
+  private readonly mats: { linear: THREE.NodeMaterial; ao: THREE.NodeMaterial; blurX: THREE.NodeMaterial; blurY: THREE.NodeMaterial; down: THREE.NodeMaterial[]; up: THREE.NodeMaterial[]; out: THREE.NodeMaterial; rays: THREE.NodeMaterial };
   private level: PostLevel;
 
   constructor(level: PostLevel) {
@@ -151,8 +157,25 @@ export class Post {
       return m;
     });
 
+    // Лучи: от точки к солнцу идём по экрану и считаем, где видно небо. Крона и крыши оставляют тёмные полосы.
+    const rays = this.mat(Fn(() => {
+      const N = P.rays.steps, way = this.sunAt.sub(at).toVar(), stepV = way.mul(P.rays.length / N).toVar(), sum = float(0).toVar(), w = float(1e-4).toVar();
+      const p = at.add(stepV.mul(interleavedGradientNoise(screenCoordinate.xy))).toVar();
+      for (let i = 0; i < N; i++) {
+        const inside = step(0, p.x).mul(step(p.x, 1)).mul(step(0, p.y)).mul(step(p.y, 1)), open = smoothstep(P.rays.sky * 0.5, P.rays.sky, perspectiveDepthToViewZ(texture(depthTex, p.clamp(0.001, 0.999)).r, this.near, this.far).negate());
+        const near = exp(length(p.sub(this.sunAt).mul(vec2(this.aspect, 1))).mul(-P.rays.focus)), k = 1 - (i / N) * 0.6;
+        sum.addAssign(mix(float(0.35), open, inside).mul(near).mul(k)); w.addAssign(k); p.addAssign(stepV);
+      }
+      return vec4(sum.div(w), 0, 0, 1);
+    })(), 'Лучи солнца');
+
     const out = this.mat(Fn(() => {
       const c = texture(this.main.texture, at).rgb.toVar();
+      // Чёткость: деталь усиливается, но не выходит за яркость соседей, поэтому ореолов нет.
+      const tap = (x: number, y: number): V3 => texture(this.main.texture, at.add(vec2(x, y).div(this.full))).rgb as unknown as V3, soft = (v: V3): V3 => v.div(luma(v).mul(this.exposure).add(1)) as unknown as V3;
+      const n0 = soft(tap(0, -1)).toVar(), n1 = soft(tap(0, 1)).toVar(), n2 = soft(tap(-1, 0)).toVar(), n3 = soft(tap(1, 0)).toVar(), s0 = soft(c as unknown as V3).toVar();
+      const lo = n0.min(n1).min(n2).min(n3).min(s0), hi = n0.max(n1).max(n2).max(n3).max(s0), crisp = s0.add(s0.mul(4).sub(n0).sub(n1).sub(n2).sub(n3).mul(P.sharp)).clamp(lo, hi).toVar();
+      c.assign(crisp.div(luma(crisp as unknown as V3).mul(this.exposure).oneMinus().max(0.004)));
       // Затенение поднимается до полного разрешения с оглядкой на глубину.
       const z = perspectiveDepthToViewZ(texture(depthTex, at).r, this.near, this.far).negate().toVar();
       const g = at.mul(this.half).sub(0.5).toVar(), f = fract(g).toVar(), base = g.floor().add(0.5).toVar();
@@ -167,6 +190,8 @@ export class Post {
       const bright = luma(c).mul(this.exposure), keep = smoothstep(0.35, 1.5, bright).mul(0.65);
       c.mulAssign(mix(occ, float(1), keep));
       c.assign(mix(c, texture(this.up[0]!.texture, at).rgb, this.bloomK));
+      // Луч — это воздух между глазом и предметом: чем дальше предмет, тем он заметнее.
+      c.addAssign(this.rayColour.mul(texture(this.rays.texture, at).r).mul(float(1).sub(exp(z.div(-P.rays.air)))));
       c.mulAssign(this.exposure);
       const q = at.sub(0.5).mul(vec2(1.05, 0.95)), vignette = float(1).sub(dot(q, q).mul(P.vignette));
       c.mulAssign(vignette);
@@ -174,7 +199,7 @@ export class Post {
       const noise = interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255);
       return vec4(encode(film).add(noise), 1);
     })(), 'Кадр');
-    return { linear, ao, blurX: blur(this.ao[0].texture, [1, 0]), blurY: blur(this.ao[1].texture, [0, 1]), down, up, out };
+    return { linear, ao, blurX: blur(this.ao[0].texture, [1, 0]), blurY: blur(this.ao[1].texture, [0, 1]), down, up, out, rays };
   }
 
   resize(renderer: THREE.WebGPURenderer): void {
@@ -186,6 +211,7 @@ export class Post {
     this.full.value.set(w, h);
     const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
     this.half.value.set(hw, hh);
+    this.rays.setSize(Math.ceil(w / 4), Math.ceil(h / 4)); this.aspect.value = w / h;
     this.depth.setSize(hw, hh); this.ao[0].setSize(hw, hh); this.ao[1].setSize(hw, hh);
     let x = w, y = h;
     this.down.forEach((d, i) => {
@@ -201,6 +227,17 @@ export class Post {
     renderer.setRenderTarget(to);
     this.quad.material = m;
     this.quad.render(renderer);
+  }
+
+  /** Где на экране солнце и видны ли лучи: только когда оно перед камерой, над горизонтом и не за тучами. */
+  private shine(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera): void {
+    const { sight, sunAt, rayColour } = this, sun = U.sun.value as THREE.Vector3, key = U.key.value;
+    sight.copy(sun).transformDirection(camera.matrixWorldInverse);
+    const front = Math.min(1, Math.max(0, (-sight.z - 0.12) / 0.45)), day = Math.min(1, Math.max(0, sun.y / 0.06)) * (1 - U.night.value), power = this.level.shafts ? front * day * P.rays.power * (1 + P.rays.low * Math.max(0, 1 - sun.y / 0.5)) : 0;
+    if (power <= 1e-4) { rayColour.value.set(0, 0, 0); return; }
+    sunAt.value.set(0.5 + (0.5 * sight.x) / -sight.z / this.lens.value.x, 0.5 - (0.5 * sight.y) / -sight.z / this.lens.value.y);
+    rayColour.value.set(key.r, key.g, key.b).multiplyScalar(power);
+    this.pass(renderer, this.rays, this.mats.rays);
   }
 
   /** Куда рисуется сцена, в нужном размере. */
@@ -223,6 +260,7 @@ export class Post {
       this.down.forEach((d, i) => this.pass(renderer, d, mats.down[i]!));
       for (let i = this.up.length - 1; i >= 0; i--) this.pass(renderer, this.up[i]!, mats.up[i]!);
     }
+    this.shine(renderer, camera);
     this.bloomK.value = level.bloom ? P.bloomDay + (P.bloomNight - P.bloomDay) * U.night.value : 0;
     this.pass(renderer, null, mats.out);
   }

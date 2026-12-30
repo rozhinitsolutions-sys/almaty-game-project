@@ -58,6 +58,13 @@ export class Rally {
   finish = 0;
   prize = 0;
   paid = true;
+  /** Одиночный заезд на время: без друзей, за медаль. 0 золото … 3 без медали. */
+  alone = false;
+  medal = 3;
+  /** Побит ли свой рекорд и каким он был. */
+  record = false; before = 0;
+  /** Лучшее время и медаль на каждой трассе. */
+  readonly records: ({ time: number; medal: number } | null)[] = R.courses.map(() => null);
   chime: '' | 'beep' | 'go' | 'end' = '';
   /** Что сказать игроку. Интерфейс читает и сбрасывает. */
   broken = '';
@@ -70,7 +77,8 @@ export class Rally {
   readonly end: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
   /** Меняется вместе с трассой: ворота переезжают. */
   version = 0;
-  /** Что рассказываем о себе. */
+  /** Что рассказываем о себе. Одиночный заезд друзьям не виден. */
+  get shared(): RallyInfo | null { return this.alone ? null : this.wire; }
   wire: RallyInfo | null = null;
   private n = 0;
   private slot = 0;
@@ -131,6 +139,15 @@ export class Rally {
     this.travel = true;
     return true;
   }
+  /** Поехать одному на время. */
+  solo(course: number): boolean {
+    if (this.on || !this.lay(course)) return false;
+    this.enter(this.me, ++this.n);
+    this.host = this.alone = this.travel = true; this.slot = 0; this.leader = null;
+    return true;
+  }
+  /** За сколько секунд дают медаль k на этой трассе. */
+  par(k: number): number { return (this.length / R.courses[this.course]!.pace) * R.medals[k]!; }
   /** Кто зовёт прямо сейчас. */
   get call(): Friend | null {
     if (this.on) return null;
@@ -150,7 +167,7 @@ export class Rally {
     this.wire = { host: r.host, n: r.n, course: r.course, phase: NO, start: 0, done: 0, time: 0, list: [] };
   }
   private enter(host: number, n: number): void {
-    this.phase = 'ask'; this.startAt = this.time = this.finish = this.prize = this.against = this.settle = 0; this.paid = true; this.place = this.field = 1; this.rival = null; this.broken = '';
+    this.phase = 'ask'; this.startAt = this.time = this.finish = this.prize = this.against = this.settle = 0; this.paid = true; this.place = this.field = 1; this.rival = null; this.broken = ''; this.alone = this.record = false; this.medal = 3; this.before = 0;
     this.refused.add(`${host}.${n}`);
     this.wire = { host, n, course: this.course, phase: ASK, start: 0, done: 0, time: 0, list: [] };
   }
@@ -183,15 +200,17 @@ export class Rally {
   }
   /** Хозяин даёт старт. */
   start(): boolean {
-    if (!this.host || this.phase !== 'grid' || !this.ready) return false;
+    if (!this.host || this.phase !== 'grid' || (!this.ready && !this.alone)) return false;
     this.startAt = this.friends.clock + R.lead * 1000;
     this.wire!.phase = RUN; this.wire!.start = this.startAt;
     this.go();
     return true;
   }
-  private go(): void { this.phase = 'count'; this.count = Infinity; this.wire!.phase = RUN; }
+  private own = 0;
+  private go(): void { this.own = -R.lead; this.phase = 'count'; this.count = Infinity; this.wire!.phase = RUN; }
 
   private gather(): void {
+    if (this.alone) { this.start(); return; }
     const w = this.wire!;
     if (this.host) {
       // Список участников с разницей часов: по нему каждый узнаёт своё место и миг старта.
@@ -232,7 +251,7 @@ export class Rally {
     if (this.phase === 'ask' || this.phase === 'grid') { if (--this.tick <= 0) { this.tick = 6; this.gather(); } if (this.phase !== 'grid') return; }
     if (!driving && !this.moving) { this.stop('Вы вышли из машины и из гонки'); return; }
     if (this.phase === 'grid') return;
-    const { car, route, friends } = this, now = (friends.clock - this.startAt) / 1000;
+    const { car, route, friends } = this, now = this.alone ? (this.own += STEP) : (friends.clock - this.startAt) / 1000;
     if (this.phase === 'count') {
       const was = Math.ceil(this.count);
       this.count = -now;
@@ -256,16 +275,31 @@ export class Rally {
   private close(phase: number): void {
     const w = this.wire!;
     w.phase = phase; w.time = this.finish;
-    this.phase = 'done'; this.chime = 'end'; this.settle = R.settle; this.paid = false; this.rival = null;
+    this.phase = 'done'; this.chime = 'end'; this.settle = this.alone ? STEP : R.settle; this.paid = false; this.rival = null;
   }
   /** Итог сразу не точен: чужой финиш мог ещё идти по сети. */
   private watch(): void {
     if (this.settle <= 0) return;
     this.rank();
     if ((this.settle -= STEP) > 0 || this.paid) return;
+    if (this.alone) {
+      this.prize = this.finish ? this.score() : 0; this.paid = this.prize === 0;
+      return;
+    }
     const place = this.finish ? this.place : 9;
     this.prize = this.field > 1 && (place === 1 || place < this.field) ? (R.prize[place - 1] ?? 0) : 0;
     this.paid = this.prize === 0;
+  }
+
+  /** Медаль и рекорд. Каждая медаль на трассе оплачивается один раз, дальше платят за рекорд. */
+  private score(): number {
+    const was = this.records[this.course] ?? null, m = R.medals.findIndex((_, k) => this.finish <= this.par(k)), old = was?.medal ?? 3;
+    this.medal = m < 0 ? 3 : m; this.record = !was || this.finish < was.time; this.before = was?.time ?? 0;
+    let sum = 0;
+    for (let k = this.medal; k < old; k++) sum += R.solo[k]!;
+    if (!sum && this.record && this.medal < 3) sum = R.better;
+    this.records[this.course] = { time: this.record ? this.finish : was!.time, medal: Math.min(old, this.medal) };
+    return sum;
   }
 
   /** Место: сначала финишировавшие по времени, потом кто дальше проехал. */

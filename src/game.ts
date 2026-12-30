@@ -26,17 +26,21 @@ import { inClaude } from './ui/wire';
 import { cleanName, type Friend } from './sim/friends';
 import { AutoQuality, recallTier, rememberTier } from './ui/autoQuality';
 import type { StartScreen } from './ui/start';
-import { clearSave, loadBest, loadSave, restore, snapshot, writeBest, writeSave, type Save } from './ui/save';
+import { clearSave, loadBest, loadQuests, loadSave, restore, snapshot, writeBest, writeQuests, writeSave, type Save } from './ui/save';
 import { loadSettings, saveSettings } from './ui/settings';
 import { TaxiHud } from './ui/taxiHud';
 import { loadCity, loadRegion } from './world/loader';
 import { FOLDERS } from './world/folders';
+import { TasksUi } from './ui/tasks';
 import { progress } from './world/progress';
 import { createTestground } from './world/testground';
 
 const STEP = CONFIG.sim.step, R = CONFIG.render;
 /** 83,46 с → «1:23,5». */
 const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const MEDALS = ['Золото', 'Серебро', 'Бронза', 'Финиш'] as const;
+/** Номер дня по местному времени: задания меняются в полночь. */
+const today = (): number => Math.floor(Date.now() / 864e5 - new Date().getTimezoneOffset() / 1440);
 const lap = (t: number, digits = 2): string => `${Math.floor(t / 60)}:${(t % 60).toFixed(digits).padStart(digits + 3, '0').replace('.', ',')}`;
 
 export class Game {
@@ -71,6 +75,8 @@ export class Game {
   private readonly deal: Deal = emptyDeal();
   private bestSaved = 0;
   private savedVersion = 0;
+  /** До какого времени висит сообщение о задании. */
+  private toldUntil = 0;
   private saveTimer = 0;
 
   /** breathe: дать браузеру показать, что изменилось на экране. */
@@ -86,6 +92,8 @@ export class Game {
     if (save) restore(sim, save); else if (!query.has('test')) sim.career?.begin();
     const best = save || !query.has('test') ? loadBest() : null;
     if (best && sim.race) sim.race.recall(best.best, best.medal);
+    if (save || !query.has('test')) loadQuests(sim);
+    sim.quests?.sync(); sim.quests?.begin(today());
     // Первые секунды: герой стоит у своей машины.
     sim.stepOut();
     progress.stage('Готовим свет и тени', 0.45);
@@ -120,6 +128,7 @@ export class Game {
       close: () => { this.paused = false; if (this.intro || this.probe) return; this.audio.paused = false; this.audio.unlock(); this.input.grab(); },
     });
     this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course), (f) => { this.hud.toggleMenu(); void this.boardFriend(f); }, (place) => this.callCab(place));
+    new TasksUi(sim, (course) => this.solo(course));
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
     if (sim.career && sim.taxi) this.shop = new ShopUi(sim.career, sim.taxi.purse, () => { sim.taxi!.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
     this.stats = { backend: view.backend, fps: 0, frameMs: 0, worstMs: 0, simMs: 0, calls: 0, triangles: 0, scale: 1, tiles: 0, tier: 0 };
@@ -164,6 +173,12 @@ export class Game {
     const why = this.tied(), rally = this.sim.rally;
     if (why) { this.hud.say(why, 3500); return; }
     if (!rally?.invite(course)) this.hud.say('Гонка не получилась: в городе пока никого из друзей', 3500);
+  }
+  /** Заезд на время в одиночку. */
+  private solo(course: number): void {
+    const why = this.tied();
+    if (why) { this.hud.say(why, 3500); return; }
+    if (!this.sim.rally?.solo(course)) this.hud.say('Этот заезд сейчас не получится', 3500);
   }
   /** Вызвать друга на машине. */
   private callCab(place: number): void {
@@ -538,7 +553,7 @@ export class Game {
     if (party !== undefined) return party;
     if (police?.phase === 'stop') { const poor = taxi!.purse.money < police.fine; return say('police', 'Патруль', poor ? 'Денег не хватает: возьмут, сколько есть. Уедете — штраф вырастет.' : 'Заплатите, и вы свободны. Уедете — штраф вырастет.', tenge(police.fine), poor ? 'Отдать, что есть' : 'Заплатить'); }
     if (race?.phase === 'done' && race.result) {
-      const r = race.result, medal = ['Золото', 'Серебро', 'Бронза', 'Финиш'][r.medal]!;
+      const r = race.result, medal = MEDALS[r.medal]!;
       return say('result', `${medal}: ${lap(r.time)}`, `${r.record ? (r.before ? `Новый рекорд, быстрее на ${(r.before - r.time).toFixed(1).replace('.', ',')} с` : 'Первый результат записан') : `Лучший ваш круг ${lap(race.best!.time)}`}\nЗанос: ${r.drift.toLocaleString('ru-RU')} очков`, r.prize ? `+${tenge(r.prize)}` : '', r.record || r.time <= this.rival ? 'Бросить вызов другу' : 'Поделиться');
     }
     if (race?.on) return null;
@@ -563,6 +578,7 @@ export class Game {
     const { rally } = this.sim;
     if (!rally) return undefined;
     const head = `${rally.title}, ${(rally.length / 1000).toFixed(1).replace('.', ',')} км`;
+    if (rally.alone && rally.on) return rally.phase === 'run' || rally.phase === 'count' ? null : say('rally', head, `Золото: быстрее ${lap(rally.par(0))}\nУлицы на время заезда пустые`, '', '', '', 'Отменить');
     if (rally.phase === 'ask' || rally.phase === 'grid') {
       if (!rally.host) return say('rally', head, rally.phase === 'ask' ? 'Едем на старт' : 'Вы на решётке. Старт даёт тот, кто позвал', '', '', '', 'Выйти');
       return say('rally', head, `${rally.answers().map((a) => `${nameOf(a.friend)}: ${a.say}`).join('\n')}\nКогда все готовы, старт сам`, '', rally.phase === 'grid' && rally.ready ? 'Старт' : '', '', 'Отменить');
@@ -571,6 +587,10 @@ export class Game {
     const caller = rally.call;
     if (caller) { const c = CONFIG.rally.courses[caller.state.race!.course]!; return say('invite', `${nameOf(caller)} зовёт на гонку`, `${c.title}: ${c.about}\nУлицы на время гонки пустые`, '', 'Еду', '', 'Не сейчас'); }
     if (rally.phase === 'done' && !this.closed.has(rally.version)) {
+      if (rally.alone) {
+        const { finish, medal, before, record } = rally, next = medal > 0 && finish ? `\n${MEDALS[medal - 1]}: быстрее ${lap(rally.par(medal - 1))}` : '';
+        return say('rally', finish ? `${MEDALS[medal]}: ${lap(finish)}` : 'Не доехали', `${rally.title}${record && before ? `\nНовый рекорд, быстрее на ${(before - finish).toFixed(1).replace('.', ',')} с` : before ? `\nВаш рекорд ${lap(before)}` : ''}${next}`, rally.prize ? `+${tenge(rally.prize)}` : '', 'Ещё раз', '', 'Закрыть');
+      }
       const rows = rally.table(), place = rally.finish ? rows.findIndex((r) => r.me) + 1 : 0;
       const text = rows.map((r, i) => `${i + 1}. ${r.me ? 'Вы' : r.name || `Игрок ${r.slot + 1}`}: ${r.time ? lap(r.time) : r.out ? 'не доехал' : `ещё едет, ${(r.done / 1000).toFixed(1).replace('.', ',')} км`}`).join('\n');
       return say('rally', place === 1 ? 'Победа!' : place ? `${place} место` : 'Не доехали', text, rally.prize ? `+${tenge(rally.prize)}` : '', 'Ещё гонка', '', 'Закрыть');
@@ -590,7 +610,7 @@ export class Game {
       return;
     }
     this.closed.add(rally.version);
-    if (a === 'yes') this.online.races();
+    if (a === 'yes') { if (rally.alone) this.solo(rally.course); else this.online.races(); }
   }
   /** true: клавиша относилась к карточке дела. */
   private decide(a: 'yes' | 'more' | 'no'): boolean {
@@ -631,7 +651,8 @@ export class Game {
     const { sim, hud, panels } = this, { race, police, tour, guide, taxi } = sim;
     if (!taxi) return;
     panels.show(this.business()); this.liftNews();
-    const { rally } = sim;
+    const { rally, quests } = sim;
+    if (quests?.news.length && performance.now() > this.toldUntil) { hud.say(quests.news.shift()!, 4200); this.toldUntil = performance.now() + 4200; }
     if (rally) {
       document.body.classList.toggle('rally', rally.on);
       if (rally.travel) void this.line();
@@ -639,6 +660,7 @@ export class Game {
     }
     if (rally && (rally.phase === 'count' || rally.phase === 'run')) {
       if (rally.phase === 'count') panels.clock(Number.isFinite(rally.count) ? String(Math.ceil(rally.count)) : '…', '', false, 'Приготовьтесь', 0);
+      else if (rally.alone) { const k = rally.time <= rally.par(0) ? 0 : rally.time <= rally.par(1) ? 1 : rally.time <= rally.par(2) ? 2 : 3; panels.clock(lap(rally.time, 1), k < 3 ? `${MEDALS[k]} до ${lap(rally.par(k))}` : 'без медали', k > 0, `ещё ${(Math.max(0, rally.length - rally.done) / 1000).toFixed(1).replace('.', ',')} км`, rally.done / rally.length); }
       else { const { rival, gap } = rally, m = Math.abs(gap); panels.clock(lap(rally.time, 1), `${rally.place} из ${rally.field}`, rally.place > 1, rival ? (gap > 1e4 ? `${nameOf(rival)} уже на финише` : `${nameOf(rival)} ${gap > 0 ? 'впереди' : 'позади'}, ${Math.round(m / 5) * 5} м`) : '', rally.done / rally.length); }
     } else if (race) {
       if (race.phase === 'count') panels.clock(String(Math.ceil(race.count)), '', false, 'Приготовьтесь', 0);
@@ -762,6 +784,7 @@ export class Game {
     this.savedVersion = taxi.saved; this.saveTimer = 0;
     const s = snapshot(this.sim);
     if (s) writeSave(s);
+    writeQuests(this.sim); this.sim.quests?.begin(today());
   }
 
   /** Улица, край карты, колесо в арыке. */
@@ -860,7 +883,7 @@ export class Game {
     const { sim, view } = this;
     sim.resetProps();
     sim.restart(at, at !== undefined);
-    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } this.bestSaved = 0; sim.taxi?.reset(true); this.taxiHud?.settle(); }
+    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } sim.rally?.records.fill(null); this.bestSaved = 0; sim.taxi?.reset(true); sim.quests?.reset(); this.taxiHud?.settle(); }
     view.skids.clear();
     view.smoke.clear();
     this.wasMode = this.input.mode = sim.mode;

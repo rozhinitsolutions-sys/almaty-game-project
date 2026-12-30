@@ -19,6 +19,10 @@ const ZONES: readonly { x0: number; z0: number; x1: number; z1: number }[] = [
   { x0: -4680, z0: 250, x1: -4430, z1: 420 }, // Райымбека под Кудерина
   { x0: -6860, z0: -200, x1: -6700, z1: 60 }, // Емцова над Рыскулова
   { x0: -6560, z0: 5920, x1: -6400, z1: 6080 }, // Саина под Жандосова
+  { x0: -3170, z0: 6690, x1: -2950, z1: 6900 }, // Аль-Фараби над Жарокова
+  { x0: -4390, z0: 7390, x1: -3860, z1: 7560 }, // Аль-Фараби над Розыбакиева
+  { x0: -5040, z0: 7420, x1: -4880, z1: 7540 }, // Аль-Фараби под кольцом у Навои
+  { x0: -6080, z0: 6640, x1: -5830, z1: 7060 }, // Саина, тоннель
 ];
 /** Съезды и куски проспекта, на которые заходит насыпь соседней эстакады. */
 const EXTRA = new Set(['56641', '27157', '73013', '71194', '44123',
@@ -34,7 +38,12 @@ export const inZone = (x: number, z: number): boolean => ZONES.some((q) => x > q
 /** Низ: полотно на столько ниже улицы над ним. Верх: на столько выше улицы под ним. Вместе с плитой перекрытия. */
 const DEEP = 5.6, HIGH = 5.7, STEP = 4;
 /** Улицы на крутом склоне: здесь въезды длиннее обычных, м, а просвет над переулками на полметра меньше. */
-const LONG: Readonly<Record<string, number>> = { '24772': 110, '66892': 110 };
+const LONG: Readonly<Record<string, number>> = { '24772': 110, '66892': 110, '3183': 90 };
+/** Короткие мосты кольца: подняться на них негде, поэтому они лежат на земле, а главная дорога уходит под них. */
+const FLAT = new Set(['17109', '24069']);
+/** Въезды, от которых в самом начале отходит другая улица. */
+const FORK = new Set(['49977']);
+const toLine = (l: readonly Pt[], x: number, z: number): number => { let d = Infinity; for (let i = 1; i < l.length; i++) { const [ax, az] = l[i - 1]!, ex = l[i]![0] - ax, ez = l[i]![1] - az, t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(ax + ex * t - x, az + ez * t - z)); } return d; };
 /** Длина въезда: дальше этого места от перекрытия дорога лежит на земле, м. */
 const RAMP = 140;
 
@@ -58,6 +67,7 @@ export function raise(streets: Street[], H: (x: number, z: number) => number, lo
       // В общем узле улицы сходятся, а не пересекаются.
       const lo = lineLength(o.line);
       if (s.nodes.some((n) => Math.abs(n.t * len - da) < 6 && o.nodes.some((m) => m.id === n.id && Math.abs(m.t * lo - db) < 6))) continue;
+      if (FLAT.has(s.id)) { needs.push({ s: o, at: db, reach: Math.min(20, (s.width / 2 + 1.6) / Math.max(0.35, sin)), v: -1, over: s }); continue; }
       needs.push({ s, at: da, reach: Math.min(20, (o.width / 2 + 1.6) / Math.max(0.35, sin)), v: Math.sign(la), over: o });
     }
   }
@@ -101,6 +111,11 @@ export function raise(streets: Street[], H: (x: number, z: number) => number, lo
   const hard = new Set<number>();
   for (const [id, i] of nodes) if (outside.has(id)) hard.add(i);
   S.forEach((q, i) => { if (far[i]! > RAMP) q.pin = true; });
+  // На развилке въезд ждёт, пока соседняя улица не отойдёт в сторону: иначе она начинается со ступеньки.
+  for (const [s, { ids, ds }] of rows) if (FORK.has(s.id)) for (const o of near.query(s.box)) if (o !== s && !set.has(o)) for (const n of s.nodes) if (o.nodes.some((m) => m.id === n.id)) {
+    const at = n.t * lineLength(s.line);
+    ids.forEach((i, k) => { if (Math.abs(ds[k]! - at) < 45 && toLine(o.line, S[i]!.x, S[i]!.z) < (s.width + o.width) / 2 + 0.6) S[i]!.pin = true; });
+  }
   solve(S);
   // Съезд, который идёт вплотную к насыпи, поднимается вместе с ней: иначе он упирается в её стенку.
   const joined: number[] = [], away = new Float64Array(S.length).fill(Infinity);

@@ -35,7 +35,7 @@ export function gloss(noise: THREE.Texture, g: Gloss, set: THREE.MaterialParamet
   const open = openSky(1), graze = pow(float(1).sub(max(dot(n, v), 0)), 5), smooth = smoothstep(0.42, 0.14, g.rough);
   // Матовое отражает общий свет сверху, гладкое — улицу целиком.
   const soft = U.sky.mul(smoothstep(-0.5, 0.7, r.y).mul(0.8).add(0.2)).mul(open).add(bounce(vec3(1), open).mul(0.7)), sharp = around(noise, r);
-  const base = g.f0.add(vec3(1).sub(g.f0).mul(graze).mul(float(1).sub(g.rough).mul(0.8))), top = graze.mul(0.96).add(0.04).mul(g.coat);
+  const base = g.f0.add(vec3(1).sub(g.f0).mul(graze).mul(float(1).sub(g.rough).mul(0.8))), top = graze.mul(0.94).add(0.06).mul(g.coat);
   const up = n.y.mul(0.36).add(0.64), ambient = g.albedo.mul(U.sky.mul(up).mul(open)).add(bounce(g.albedo, open)).add(U.key.mul(max(U.keyDir.y, 0)).mul(open).mul(0.055).mul(g.albedo).mul(max(n.y.negate(), 0).add(0.25)));
   const lamps = lampLight(g.albedo, float(0.8)).mul(n.y.mul(0.35).add(0.65)).add(cityGlow(g.albedo, open));
   const mirror = mix(soft, sharp, smooth).mul(base).add(sharp.mul(top)).mul(g.shade.mul(0.85).add(0.15));

@@ -6,7 +6,7 @@ import { driveAll } from './helpers/autopilot';
 import { loadTestCity } from './helpers/city';
 
 /** Края подробной карты: там стоит ограждение, упереться в него правильно. */
-const EDGE = { x0: -7000, z0: -750, x1: 3250, z1: 6750, near: 60 };
+const EDGE = { x0: -7000, z0: -750, x1: 3250, z1: 7750, near: 60 };
 
 it('обычный седан проезжает все крутые улицы Кок-Тобе и предгорий', async () => {
   await initPhysics();

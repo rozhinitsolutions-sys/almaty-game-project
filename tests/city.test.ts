@@ -47,7 +47,7 @@ describe('карта', () => {
   it('карта доходит от Арбата до Аль-Фараби', () => {
     const names = new Set(city.edges.map((e) => e.name));
     for (const street of ['Абая', 'Тимирязева', 'Аль-Фараби', 'Сатпаева', 'Достык', 'Назарбаева']) expect([...names].some((n) => n.includes(street)), street).toBe(true);
-    expect(tiles.length).toBe(41 * 30);
+    expect(tiles.length).toBe(41 * 34);
   });
 
   it('земля покрывает каждый тайл целиком: без дыр и наложений, лицом вверх', () => {
@@ -145,8 +145,8 @@ describe('карта', () => {
     }
     console.log(`дома: ${H.total}, вершин ${(vertices / 1e6).toFixed(2)} млн`);
     expect(inward / walls).toBeLessThan(0.001);
-    // Все дома карты сразу: на запад она доходит до Сайрана.
-    expect(vertices).toBeLessThan(3.4e6);
+    // Все дома карты сразу: на запад она доходит до Сайрана, на юг за Розыбакиева.
+    expect(vertices).toBeLessThan(3.7e6);
   }, 40000);
 
   it('дальние тайлы выгружаются, столкновения есть только рядом', async () => {
