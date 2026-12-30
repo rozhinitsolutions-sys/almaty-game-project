@@ -5,7 +5,9 @@ import { SEATS, type CarShape } from '../world/carShapes';
 import { glassOf } from '../world/carMaps';
 import { clamp } from '../world/math';
 import { roundCorners } from '../world/sdf';
+import type { PackedMesh } from '../world/models';
 import { gloss } from './gloss';
+import { hangs, mirrorMesh } from './mirrors';
 import { U, type V2, type V3, type V4 } from './light';
 
 /** Что показывают приборы. */
@@ -170,9 +172,9 @@ function build(c: CarShape, middle: boolean): { cabin: THREE.BufferGeometry; whe
   if (rear[0] < end - 0.2) b.put(box(Math.min(w * 1.6, glassOf(c).widthAt(rear[1]) * 2 - 0.12), 0.03, end - rear[0], 0.01, 1).translate(0, rear[1] - 0.035, (end + rear[0]) / 2), t.dash, 0.9, 0, 1);
 
   // Потолок: обшивка, козырьки, зеркало, плафон, стойки.
-  const w1 = c.windshield[1], my = w1[1] - 0.085, mz = w1[0] + 0.1;
+  const w1 = c.windshield[1], [my, mz] = hangs(c);
   for (const s of [1, -1]) b.put(box(0.36, 0.02, 0.14, 0.009).rotateX(-0.06).translate(s * dx * 0.98, w1[1] + 0.002, w1[0] - 0.1), t.roof, 0.85, 0, 1);
-  b.put(box(0.23, 0.062, 0.022, 0.012).rotateX(-0.12).translate(0, my, mz), DARK, 0.4).put(new THREE.PlaneGeometry(0.214, 0.048).rotateY(Math.PI).rotateX(-0.12).translate(0, my, mz - 0.0125), [0.8, 0.82, 0.84], 0.03, 1).put(rod(V(0, my + 0.02, mz + 0.01), V(0, w1[1] - 0.015, w1[0] + 0.045), 0.007), DARK, 0.5);
+  b.put(box(0.23, 0.062, 0.022, 0.012).rotateX(-0.12).translate(0, my, mz), DARK, 0.4).put(rod(V(0, my + 0.024, mz + 0.014), V(0, w1[1] - 0.012, Math.max(w1[0] + 0.03, mz + 0.03)), 0.007), DARK, 0.5);
   b.put(box(0.13, 0.018, 0.09, 0.008).translate(0, w1[1] - 0.006, w1[0] - 0.14), [0.5, 0.49, 0.46], 0.5, 0, 0, 0.35);
   // Резиновые уплотнители по краям стёкол.
   const gw = glassOf(c), seal: Rgb = [0.02, 0.02, 0.022], tube = (p: THREE.Vector3[], r: number) => b.put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(p, true, 'catmullrom', 0.3), p.length * 4, r, 8, true), seal, 0.7);
@@ -301,17 +303,25 @@ const TURN = (k: number): number => -2.3 + k * 4.6;
 export class Cockpit {
   readonly group = new THREE.Group();
   readonly fit: Fit;
+  /** Где заднее стекло: оттуда смотрит камера зеркал. */
+  readonly stern: number;
   private readonly helm = new THREE.Group();
   private readonly board: Board;
-  constructor(c: CarShape, noise: THREE.Texture, middle = false) {
+  /** Глаза смотрящего относительно машины. */
+  private readonly mirrors: { mesh: THREE.Mesh; eye: { value: THREE.Vector3 }; live: { value: number } };
+  constructor(c: CarShape, noise: THREE.Texture, paint: V3, show: Map<string, PackedMesh> | null = null) {
+    const middle = show !== null; this.stern = c.rear[0][0];
     const f = (this.fit = fitOf(c, middle)), parts = build(c, middle), mat = stuff(noise, (f as ReturnType<typeof fitOf>).floor, (f as ReturnType<typeof fitOf>).belt), old = c.id === 'classic';
     this.board = new Board(old);
     const cabin = new THREE.Mesh(parts.cabin, mat), wheel = new THREE.Mesh(parts.wheel, mat), dials = new THREE.Mesh(parts.dials, glowing(this.board.dials, noise, 0.5)), screen = new THREE.Mesh(parts.screen, glowing(this.board.screen, noise, 0.6));
     for (const m of [cabin, wheel, dials, screen]) { m.receiveShadow = true; m.frustumCulled = false; }
     const tilt = new THREE.Group(); tilt.position.copy(f.wheel); tilt.rotation.x = f.tilt; this.helm.add(wheel); tilt.add(this.helm);
     wheel.position.z = 0;
-    this.group.add(cabin, tilt, dials, screen);
+    this.mirrors = mirrorMesh(c, f.eye, show, paint);
+    this.group.add(cabin, tilt, dials, screen, this.mirrors.mesh);
   }
   update(p: Panel, dark: number, dt: number): void { night.value = dark; this.helm.rotation.z = -p.steer; this.board.update(p, dt); }
+  /** Зеркала считают отражение для этой точки. on: есть ли в них улица. */
+  look(eye: THREE.Vector3, on: boolean): void { this.mirrors.live.value = on ? 1 : 0; this.group.worldToLocal(this.mirrors.eye.value.copy(eye)); }
   dispose(): void { this.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); this.board.dispose(); }
 }

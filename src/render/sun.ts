@@ -62,6 +62,8 @@ export class SunShadow extends THREE.ShadowBaseNode {
   set wide(on: boolean) { if ((this.far.value === 1) === on) return; this.far.value = on ? 1 : 0; this.refresh(); }
   /** Ближняя тень через кадр: на слабой машине она стоит почти как сама картинка. */
   calm = false;
+  /** Кадр для зеркал берёт готовые тени и ничего не перерисовывает. */
+  still = false;
   private turn = false;
   /** Дома или деревья рядом изменились: дальнюю тень пора перерисовать. */
   refresh(): void { this.levels[1]!.x = 1e9; }
@@ -83,8 +85,9 @@ export class SunShadow extends THREE.ShadowBaseNode {
   override updateBefore(): undefined {
     const parent = this.light.parent, [near, far] = this.levels as [Level, Level];
     for (const l of this.levels) if (parent && !l.light.parent) parent.add(l.light.target, l.light);
-    this.turn = !this.turn;
     const s = near.light.shadow;
+    if (this.still) { s.autoUpdate = s.needsUpdate = false; return undefined; }
+    this.turn = !this.turn;
     s.autoUpdate = !this.calm;
     if (!this.calm || this.turn) { this.place(near, (near.range * 2) / s.mapSize.x); s.needsUpdate = true; }
     if (this.far.value === 1 && (Math.hypot(far.focus.x - far.x, far.focus.z - far.z) > (C.move * far.range) / C.far || far.dir.distanceToSquared(this.dir) > C.turn * C.turn)) {

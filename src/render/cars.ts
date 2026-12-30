@@ -165,7 +165,7 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const gone = door ? (leaf ? doorMask(c, door, p, shell).oneMinus() : doorMask(c, door, p, shell).mul(door.on)) : float(0);
   // Камера в салоне: простые сиденья и панель уступают место подробным.
   const [w0, w1] = c.windshield, behind = step(p.z, float(w0[0] - 0.02).add(p.y.sub(w0[1]).mul((w1[0] - w0[0]) / (w1[1] - w0[1])))), simple = max(max(is(PART.seat), is(PART.trim)), max(is(PART.black), is(PART.chrome)).mul(step(abs(p.x), wide - 0.16)).mul(step(c.sill + 0.12, p.y)).mul(step(Math.min(...SEATS[c.id]!) - 0.3, p.z))).mul(behind);
-  mat.maskNode = max(max(hole, gone), within ? simple.mul(within) : float(0)).lessThan(0.99) as never;
+  mat.maskNode = max(max(hole, gone), within ? max(simple, is(PART.mirror)).mul(within) : float(0)).lessThan(0.99) as never;
   mat.maskShadowNode = max(hole, gone).lessThan(0.5) as never;
   return mat;
 }

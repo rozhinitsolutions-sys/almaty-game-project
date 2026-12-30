@@ -376,7 +376,8 @@ export class People implements Crowd {
   private weight(i: number): number { return this.net.walkPaths[i]!.len * (0.4 + this.net.data.walks[i]!.w); }
   private sees(x: number, z: number, e: Viewer): boolean {
     const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
-    return d < C.hide && (dx * e.dx + dz * e.dz) / (d || 1) > 0.35;
+    const c = (dx * e.dx + dz * e.dz) / (d || 1);
+    return d < C.hide && (c > 0.35 || (e.back === true && c < -0.8));
   }
 
   fill(eye: Viewer): void {

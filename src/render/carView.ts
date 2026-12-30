@@ -138,7 +138,7 @@ export class CarView {
     return suit;
   }
 
-  private furnish(suit: Suit): Cockpit { const s = new Cockpit(suit.shape, this.noise, suit.doors !== undefined); s.group.visible = false; suit.group.add(s.group); suit.salon = s; return s; }
+  private furnish(suit: Suit): Cockpit { const s = new Cockpit(suit.shape, this.noise, this.paint as unknown as V3, suit.doors ? this.show : null); s.group.visible = false; suit.group.add(s.group); suit.salon = s; return s; }
   /** Камера в салоне: простые детали прячутся, подробные видны, приборы идут. null — камера снаружи. */
   indoors(p: Panel | null, dark: number, dt: number): void {
     const { suit } = this, on = p !== null;
@@ -146,6 +146,8 @@ export class CarView {
     const s = suit.salon ?? (on ? this.furnish(suit) : null);
     if (s) { s.group.visible = on; if (p) s.update(p, dark, dt); }
   }
+  /** Салон, если камера в нём. */
+  get cabin(): Cockpit | null { const s = this.suit.salon; return s?.group.visible ? s : null; }
   /** Глаза водителя в мире. */
   eyes(out: THREE.Vector3): void { const f = (this.suit.salon ?? this.furnish(this.suit)).fit; out.copy(f.eye); out.y -= this.car.spec.rideHeight; out.applyEuler(this.shell.rotation).applyQuaternion(this.quaternion).add(this.position); }
   /** Куда ложатся кисти: левая и правая, точки в мире. Руки идут за рулём и перехватывают его на крутом повороте. */

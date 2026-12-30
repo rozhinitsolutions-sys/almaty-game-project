@@ -15,7 +15,8 @@ export interface Crowd {
 /** Развязки в два этажа. */
 export interface Levels { split(x: number, z: number): boolean; aligned(x: number, z: number, tx: number, tz: number): boolean; along(x: number, z: number, tx: number, tz: number, top: number): number }
 /** Откуда смотрит игрок: на глазах машины не появляются и не исчезают. */
-export interface Viewer { x: number; z: number; dx: number; dz: number }
+/** back: игрок видит и то, что позади, — в зеркалах. */
+export interface Viewer { x: number; z: number; dx: number; dz: number; back?: boolean }
 
 export const DRIVE = 0, LOOSE = 1;
 const { traffic: T } = CONFIG;
@@ -691,7 +692,8 @@ export class Traffic {
   private near(x: number, z: number, e: Viewer, r: number): boolean { return (x - e.x) ** 2 + (z - e.z) ** 2 < r * r; }
   private sees(x: number, z: number, e: Viewer): boolean {
     const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
-    return d < T.hide && (dx * e.dx + dz * e.dz) / (d || 1) > 0.35;
+    const c = (dx * e.dx + dz * e.dz) / (d || 1);
+    return d < T.hide && (c > 0.35 || (e.back === true && c < -0.8));
   }
 
   /** Габарит полосы ближе r. */

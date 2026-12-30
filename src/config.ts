@@ -686,16 +686,18 @@ export const CONFIG = {
       film: { low: 12.47393, high: 4.026069 },
       grade: { saturation: 1.2, contrast: 1.24, shadows: [0.965, 1, 1.045], lights: [1.035, 1.0, 0.95] },
     },
+    /** Зеркала в салоне: полоса с видом назад, тангенсы половин её обзора, дальность; out и down — куда смотрят наружные, radius — их выпуклость, м. */
+    mirrors: { size: [1024, 392], lens: [0.72, 0.275], far: 50000, height: 1.2, out: 0.15, down: -0.055, radius: 1.25, cars: 150, people: 60 },
     /** Ступени качества. «Высокое» держит первую, «Авто» начинает со второй и спускается, если кадры не успевают. */
-    /** far: дальняя тень, grass: живая трава, crowd: доля машин и прохожих, calm: ближняя тень через кадр. */
+    /** far: дальняя тень, grass: живая трава, crowd: доля машин и прохожих, calm: ближняя тень через кадр, mirrors: зеркала раз в столько кадров, 0 — без улицы. */
     tiers: [
-      { ratio: 1.5, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1 },
-      { ratio: 1.25, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1 },
-      { ratio: 1, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1 },
-      { ratio: 1, samples: 4, ao: false, bloom: true, far: true, grass: true, calm: false, crowd: 1 },
-      { ratio: 0.85, samples: 4, ao: false, bloom: true, far: false, grass: false, calm: false, crowd: 0.8 },
-      { ratio: 0.7, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: false, crowd: 0.6 },
-      { ratio: 0.5, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: true, crowd: 0.35 },
+      { ratio: 1.5, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
+      { ratio: 1.25, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
+      { ratio: 1, samples: 4, ao: true, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
+      { ratio: 1, samples: 4, ao: false, bloom: true, far: true, grass: true, calm: false, crowd: 1, mirrors: 2 },
+      { ratio: 0.85, samples: 4, ao: false, bloom: true, far: false, grass: false, calm: false, crowd: 0.8, mirrors: 2 },
+      { ratio: 0.7, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: false, crowd: 0.6, mirrors: 3 },
+      { ratio: 0.5, samples: 4, ao: false, bloom: false, far: false, grass: false, calm: true, crowd: 0.35, mirrors: 0 },
     ],
     /** Настройка «Машины и люди». */
     crowds: { full: 1, half: 0.55, few: 0.2 },

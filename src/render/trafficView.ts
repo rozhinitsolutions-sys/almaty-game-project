@@ -93,6 +93,8 @@ export class TrafficView {
     }
   }
 
+  /** В салоне есть зеркала: машины позади тоже нужны. */
+  behind = false;
   update(alpha: number, camera: THREE.Camera, night: number, glows: Glows, light: StreetLight): void {
     const { prev, cur, m, w, p, q, q2, s, e } = this;
     for (const b of this.bodies) for (const l of b) l.mesh.count = 0;
@@ -111,7 +113,7 @@ export class TrafficView {
       const sin = Math.sin(c.yaw), cos = Math.cos(c.yaw);
       if (lights && c.mode === 0) light.beam(p.x, p.z, sin, cos, k.length / 2);
       // За спиной камеры машину видно только по тени.
-      if (d > 26 && ahead < -8) continue;
+      if (d > 26 && ahead < -8 && !(this.behind && d < CONFIG.render.mirrors.cars && ahead < d * -0.55)) continue;
       m.compose(p, q, s);
       const g = this.glass[c.kind]!, close = d < LOD[0] && g.count < NEAR;
       if (close) { this.seeds[c.kind]!.setX(g.count, (c.id * 0.381) % 1); g.setMatrixAt(g.count++, m); }
@@ -167,7 +169,7 @@ export class TrafficView {
         if (t.gone[i] || t.kind[i] === RARE || d2 > far * far || (d2 < 95 * 95) === (pass > 0)) continue;
         const ahead = dx * fx + dz * fz, d = Math.sqrt(d2);
         // Вне поля зрения и слишком далеко, чтобы бросить тень в кадр.
-        if (d > 16 && ahead < d * 0.35) continue;
+        if (d > 16 && ahead < d * 0.35 && !(this.behind && d < CONFIG.render.mirrors.cars * 0.6 && ahead < d * -0.55)) continue;
         p.set(a[o]! + (b[o]! - a[o]!) * alpha, a[o + 1]! + (b[o + 1]! - a[o + 1]!) * alpha, a[o + 2]! + (b[o + 2]! - a[o + 2]!) * alpha);
         q.set(a[o + 3]!, a[o + 4]!, a[o + 5]!, a[o + 6]!);
         if (t.body[i]! >= 0) q.slerp(q2.set(b[o + 3]!, b[o + 4]!, b[o + 5]!, b[o + 6]!), alpha);

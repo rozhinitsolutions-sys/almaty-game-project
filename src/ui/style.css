@@ -412,3 +412,6 @@ body.touch.rally #turn b { font-size: 17px; }
 body.touch.rally #turn span { font-size: 13px; }
 /* На низком экране список выбора длиннее экрана: главная кнопка стоит отдельно справа. */
 @media (max-height: 520px) { #start-play { position: fixed; right: 24px; bottom: 24px; z-index: 2; } }
+/* За рулём карта меньше: за ней левое зеркало. */
+body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
+body.cockpit #ph-day { display: none; }

@@ -131,6 +131,8 @@ export class CrowdView {
     } else { const c = Math.cos(s.yaw), q = Math.sin(s.yaw); this.umbrellas.put(id, seed, s.x + q * 0.3 - c * 0.2, s.y + 1.25 * look.scale, s.z + c * 0.3 + q * 0.2, s.yaw); }
   }
 
+  /** Прохожие позади видны в зеркалах. */
+  behind = false;
   update(alpha: number, dt: number, camera: THREE.Camera): void {
     const { sim, humans, prev, cur, s } = this;
     this.time += dt; this.frame++;
@@ -143,7 +145,7 @@ export class CrowdView {
       if (p.seed !== this.seeds[p.id]) { this.seeds[p.id] = p.seed; humans.dress(p.id, (this.looks[p.id] = outfit(p.seed))); }
       s.x = prev[o]! + (cur[o]! - prev[o]!) * alpha; s.y = prev[o + 1]! + (cur[o + 1]! - prev[o + 1]!) * alpha; s.z = prev[o + 2]! + (cur[o + 2]! - prev[o + 2]!) * alpha;
       const dx = s.x - cam.x, dz = s.z - cam.z, d = Math.hypot(dx, dz);
-      if (d > 14 && dx * fx + dz * fz < -4) continue;
+      if (d > 14 && dx * fx + dz * fz < -4 && !(this.behind && d < CONFIG.render.mirrors.people)) continue;
       s.yaw = prev[o + 3]! + wrapAngle(cur[o + 3]! - prev[o + 3]!) * alpha; s.gait = prev[o + 4]! + (cur[o + 4]! - prev[o + 4]!) * alpha;
       s.speed = Math.abs(p.v); s.fall = p.fall; s.fallYaw = p.fallYaw; s.air = 0; s.look = p.look; s.time = this.time; s.seed = (p.id * 0.379) % 1;
       s.hail = p.hail;

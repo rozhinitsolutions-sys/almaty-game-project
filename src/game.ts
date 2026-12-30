@@ -461,7 +461,7 @@ export class Game {
     view.chase.orbit(this.input.lookX, this.input.lookY);
     this.input.lookX = this.input.lookY = 0;
     const heading = (walk.yaw = view.chase.heading);
-    sim.eye.dx = Math.sin(heading); sim.eye.dz = Math.cos(heading);
+    sim.eye.dx = Math.sin(heading); sim.eye.dz = Math.cos(heading); sim.eye.back = this.view.glancing;
     this.acc = Math.min(this.acc + dt, STEP * CONFIG.sim.maxStepsPerFrame);
     const t0 = performance.now();
     while (this.acc >= STEP) {
