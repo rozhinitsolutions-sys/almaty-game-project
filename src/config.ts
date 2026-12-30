@@ -668,7 +668,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.65, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
+    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },

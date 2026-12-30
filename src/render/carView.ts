@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { float, uniform, vec3 } from 'three/tsl';
 import type { CarSpec } from '../config';
 import type { Car } from '../sim/car';
-import { CAR_SHAPES, type CarShape } from '../world/carShapes';
+import { CAR_SHAPES, type CarShape, lampZ } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
 import { carMaterial, contactMaterial, type DoorInputs, glassMaterial, packedGeometry, wheelGeometry, wheelMaterial } from './cars';
 import { Cockpit, type Panel } from './cockpit';
@@ -131,7 +131,7 @@ export class CarView {
         leaf.add(skin, pane); leaf.visible = false; group.add(leaf);
       }
       const [hx, hy] = middle(shape.head, 0.51, 0.675), [tx, ty] = middle(shape.tail, 0.53, 0.715);
-      suit = { shape, group, driver, leaf, wheel: wheelGeometry(1, classic), head: [hx, hy, Math.max(...zs) + 0.03], tail: [tx, ty, Math.min(...zs) - 0.04] };
+      suit = { shape, group, driver, leaf, wheel: wheelGeometry(1, classic), head: [hx, hy, classic ? Math.max(...zs) + 0.03 : lampZ(shape, hx, 1) + 0.05], tail: [tx, ty, classic ? Math.min(...zs) - 0.04 : lampZ(shape, tx, -1) - 0.05] };
       if (this.rich) this.furnish(suit);
       this.suits.set(id, suit);
     }

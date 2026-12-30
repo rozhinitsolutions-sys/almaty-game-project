@@ -155,18 +155,18 @@ export function trims(c: CarShape, a: Assembly, fine: boolean): void {
       a.add(rbox(0.026, 0.03, 0.17, 0.011, 2).translate(s * x, y, z), c.id === 'classic' ? PART.chrome : PART.paint, 1);
     }
   }
-  if (!fine) return;
-  const front = c.id === 'classic' ? 2.075 : Math.max(...zs) - 0.012, back = c.id === 'classic' ? -2.03 : Math.min(...zs) + 0.01;
+  const front = c.id === 'classic' ? 2.075 : Math.max(...zs) + 0.004, back = c.id === 'classic' ? -2.03 : Math.min(...zs) + 0.01;
   // У каждого номера своя полоса на общей картинке: её выбирает игра.
   a.add(new THREE.PlaneGeometry(0.52, 0.112).translate(0, c.plateY[0], front + 0.02), PART.plate, 1, true).add(rbox(0.54, 0.13, 0.016, 0.006, 1).translate(0, c.plateY[0], front + 0.008), PART.black, 0.9);
   a.add(new THREE.PlaneGeometry(0.52, 0.112).rotateY(Math.PI).translate(0, c.plateY[1], back - 0.02), PART.plate, 1, true).add(rbox(0.54, 0.13, 0.016, 0.006, 1).translate(0, c.plateY[1], back - 0.008), PART.black, 0.9);
+  if (!fine) return;
   // Дворники.
   const [w0, w1] = c.windshield, k = Math.atan2(w1[1] - w0[1], w0[0] - w1[0]), up = V(0, Math.cos(k), Math.sin(k)), along = V(0, Math.sin(k), -Math.cos(k));
   for (const x of [0.5, -0.12]) {
     const o = V(x, w0[1] + 0.012, w0[0] + 0.012).addScaledVector(up, 0.012), tip = o.clone().add(V(-0.44, 0, 0)).addScaledVector(along, 0.11).addScaledVector(up, 0.012);
     a.add(rod(o, tip, 0.006, 5, 0.004), PART.black, 0.8).add(rod(tip.clone().add(V(-0.13, 0, 0)).addScaledVector(along, 0.02), tip.clone().add(V(0.22, 0, 0)).addScaledVector(along, -0.035), 0.006, 5), PART.black, 0.8);
   }
-  a.add(rod(V(-0.52, c.sill - 0.03, Math.min(...zs) + 0.16), V(-0.52, c.sill - 0.03, Math.min(...zs) - 0.005), 0.028, 12), PART.chrome, 0.6);
+  a.add(rod(V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + 0.3), V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + (c.id === 'classic' ? -0.005 : 0.05)), 0.028, 12), PART.chrome, 0.6);
 }
 
 /** Хром старого седана: бамперы, решётка, круглые фары, указатели поворота. */

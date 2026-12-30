@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { lampZ } from '../world/carShapes';
 import { attribute, max as larger } from 'three/tsl';
 import type { F } from './light';
 import { CONFIG } from '../config';
@@ -137,10 +138,11 @@ export class TrafficView {
       }
       if (lights || c.brake) {
         // Со стороны, обращённой к камере, видны либо фары, либо фонари.
-        const facing = -(dx * sin + dz * cos), end = facing > 0 ? shape.plan[1]![0] : shape.plan[shape.plan.length - 2]![0] + 0.02;
+        const facing = -(dx * sin + dz * cos);
         const list = facing > 0 ? shape.head : shape.tail, along = Math.abs(facing) / (d || 1);
         if (facing > 0 && !lights) continue;
         let lx = 0, ly = 0; for (const v of list) { lx += v[0] / list.length; ly += v[1] / list.length; }
+        const end = facing > 0 ? lampZ(shape, lx, 1) + 0.05 : lampZ(shape, lx, -1) - 0.05;
         const power = facing > 0 ? along ** 3 * night * 1.5 : along * (c.brake ? 0.55 + night * 0.35 : night * 0.35);
         for (const side of [1, -1]) {
           const gx = p.x + sin * end + cos * lx * side, gz = p.z + cos * end - sin * lx * side;

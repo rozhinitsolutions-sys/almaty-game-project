@@ -122,23 +122,26 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const pane = fill(q.glass.add(rim(c, q.end))).mul(shell), hole = max(cut ? pane : float(0), fill(arch).mul(sideOn).mul(shell));
 
   // Краска: пыль снизу и за колёсами, щели между панелями, резинки вокруг стёкол.
-  const dustN = texture(noise, vec2(p.z.add(i.seed.mul(5)), p.y.add(p.x.mul(0.6))).div(1.3) as unknown as V2).r, dust = smoothstep(0.9, 0.12, p.y).mul(dustN.mul(0.9).add(0.12)).add(smoothstep(0.62, 0.8, n.y).mul(dustN).mul(0.09)).mul(classic ? 0.36 : 0.5).mul(fract(i.seed.mul(13.37)).mul(0.8).add(0.3)).clamp(0, 0.75);
-  const gap = band(q.gap, 0.0026).mul(shell), under = smoothstep(-0.25, -0.55, n.y).mul(shell), seal = max(fill(q.glass.sub(classic ? 0.013 : 0.011)), under).mul(shell), plastic = max(fill(q.black), seal).mul(shell).mul(inner.oneMinus());
+  const dustN = texture(noise, vec2(p.z.add(i.seed.mul(5)), p.y.add(p.x.mul(0.6))).div(1.3) as unknown as V2).r, dust = smoothstep(0.62, 0.12, p.y).mul(dustN.mul(0.9).add(0.12)).add(smoothstep(0.62, 0.8, n.y).mul(dustN).mul(0.09)).mul(classic ? 0.3 : 0.36).mul(fract(i.seed.mul(13.37)).mul(0.8).add(0.3)).clamp(0, 0.75);
+  const gap = max(band(q.gap, 0.0028), band(q.lamp.sub(0.002), 0.0028)).mul(shell), under = smoothstep(-0.25, -0.55, n.y).mul(shell), seal = max(fill(q.glass.sub(classic ? 0.013 : 0.011)), under).mul(shell), plastic = max(fill(q.black), seal).mul(shell).mul(inner.oneMinus());
   const trimC = classic ? band(q.glass.sub(0.0175), 0.0042).mul(shell) : float(0), lampAny = fill(q.lamp).mul(shell);
   const painted = shell.add(is(PART.paint)).mul(plastic.oneMinus()).mul(gap.oneMinus()).mul(inner.oneMinus()).mul(lampAny.oneMinus()).mul(trimC.oneMinus());
-  const coatOf: V3 = i.patrol ? livery(i.paint, p, n) : i.paint, cap: F = i.snow ? Y.snow.mul(i.snow).mul(smoothstep(0.6, 0.8, n.y.add(dustN.sub(0.5).mul(0.5)).add(i.snow.sub(1).mul(0.12)))) : float(0), body: V3 = mix(mix(coatOf, vec3(0.27, 0.23, 0.17), dust), SNOW, cap), metal = smoothstep(0.62, 0.3, dot(i.paint, vec3(0.33))).mul(0.4).add(0.12).mul(cap.oneMinus());
+  const coatOf: V3 = i.patrol ? livery(i.paint, p, n) : i.paint, cap: F = i.snow ? Y.snow.mul(i.snow).mul(smoothstep(0.6, 0.8, n.y.add(dustN.sub(0.5).mul(0.5)).add(i.snow.sub(1).mul(0.12)))) : float(0), facing = max(dot(normalize(normalWorld as unknown as V3), normalize(cameraPosition.sub(positionWorld))), 0),
+    // Металлик: в лоб светлее, к краю темнее, вблизи видны блёстки. Белая и пастельная краска без них.
+    flakes = smoothstep(0.62, 0.3, dot(i.paint, vec3(0.33))).mul(i.patrol ? 0 : classic ? 0.25 : 1), grain = texture(noise, p.zy.add(p.xx.mul(0.7)).mul(9) as unknown as V2).r.sub(0.5).mul(smoothstep(0.006, 0.0015, px)), flop = mix(float(1), pow(facing, 1.4).mul(0.75).add(0.55).add(grain.mul(0.5)), flakes),
+    body: V3 = mix(mix(coatOf.mul(flop), vec3(0.27, 0.23, 0.17), dust), SNOW, cap), metal = flakes.mul(0.55).add(0.08).mul(cap.oneMinus());
 
   // Фонари: тёмный корпус, светящийся контур, отражатели, поворотник снаружи.
   const span = (l: readonly (readonly [number, number])[]) => { const xs = l.map((v) => v[0]), ys = l.map((v) => v[1]); return l.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y: (Math.min(...ys) + Math.max(...ys)) / 2, h: Math.max(...ys) - Math.min(...ys) } : { x0: 9, x1: 9.1, y: 0, h: 0.1 }; };
   const H = span(c.head), T = span(c.tail), ax = abs(p.x), outline = band(q.lamp.add(0.017), 0.0045), headL = lampAny.mul(front), tailL = lampAny.mul(front.oneMinus());
-  const cup = (k: number) => { const r = length(vec2(ax.sub(H.x0 + (H.x1 - H.x0) * k), p.y.sub(H.y + (k - 0.5) * 0.05))).div(H.h * 0.36); return { ring: smoothstep(1.02, 0.96, r).mul(smoothstep(0.62, 0.7, r)), eye: smoothstep(0.62, 0.56, r) }; }, c1 = cup(0.3), c2 = cup(0.68), rings = max(c1.ring, c2.ring), eyes = max(c1.eye, c2.eye);
+  const cup = (k: number) => { const r = length(vec2(ax.sub(H.x0 + (H.x1 - H.x0) * k), p.y.sub(H.y + (k - 0.5) * 0.05))).div(H.h * 0.36); return { ring: smoothstep(1.02, 0.96, r).mul(smoothstep(0.78, 0.84, r)), eye: smoothstep(0.8, 0.74, r) }; }, c1 = cup(0.3), c2 = cup(0.68), rings = max(c1.ring, c2.ring), eyes = max(c1.eye, c2.eye);
   const amberT = classic ? step(0.625, ax) : step(T.x1 - 0.075, ax).mul(step(T.y - T.h * 0.05, p.y)), whiteT = classic ? step(ax, 0.455) : float(0), split = classic ? max(band(ax.sub(0.625), 0.003), band(ax.sub(0.455), 0.003)) : float(0);
   const ribs = sin(p.x.mul(520)).mul(0.5).add(0.5).mul(smoothstep(0.006, 0.002, px));
   const amberF = step(H.x1 - 0.06, ax).mul(step(p.y, H.y - H.h * 0.12)), isLeft = step(0, p.x), turn = mix(i.right, i.left, isLeft);
-  const headC = mix(mix(vec3(0.02), vec3(0.5), rings), vec3(0.03, 0.035, 0.05), eyes), tailC = mix(mix(vec3(0.34, 0.009, 0.006), vec3(0.5, 0.16, 0.014), amberT), vec3(0.42), whiteT).mul(ribs.mul(0.35).add(0.75)).mul(split.oneMinus());
+  const headC = mix(mix(mix(vec3(0.05), vec3(0.2), smoothstep(H.y - H.h * 0.5, H.y + H.h * 0.5, p.y)), vec3(0.34), rings), vec3(0.09, 0.105, 0.13), eyes), tailC = mix(mix(vec3(0.36, 0.008, 0.008), vec3(0.4, 0.11, 0.01), amberT), vec3(0.42), whiteT).mul(outline.mul(1.1).add(0.5)).mul(smoothstep(T.y - T.h * 0.55, T.y + T.h * 0.5, p.y).mul(0.7).add(0.65)).mul(band(p.y.sub(T.y - T.h * 0.12), 0.006).mul(0.75).oneMinus()).mul(ribs.mul(0.35).add(0.75)).mul(split.oneMinus());
   const eyeDot = max(dot(normalWorld as unknown as V3, normalize(cameraPosition.sub(positionWorld))), 0), beam = pow(eyeDot, 2);
-  const emissive: V3 = WHITE.mul(headL).mul(i.head).mul(eyes.mul(9).add(rings.mul(1.6)).add(outline.mul(2.6)).add(0.25)).mul(beam.mul(0.8).add(0.3))
-    .add(WHITE.mul(headL).mul(outline).mul(0.16).mul(U.night.oneMinus()))
+  const emissive: V3 = WHITE.mul(headL).mul(i.head).mul(eyes.mul(9).add(rings.mul(1.6)).add(outline.mul(1.1)).add(0.22)).mul(beam.mul(0.8).add(0.3))
+    .add(WHITE.mul(headL).mul(outline).mul(step(p.y, H.y)).mul(i.head.mul(0.5).add(0.05)).mul(U.night.oneMinus()))
     .add(RED.mul(tailL).mul(max(amberT, whiteT).oneMinus()).mul(ribs.mul(0.4).add(0.7)).mul(i.head.mul(outline.mul(1.3).add(0.32)).add(i.brake.mul(outline.mul(3).add(3.6)))))
     .add(AMBER.mul(max(tailL.mul(amberT), headL.mul(amberF).add(is(PART.amber).mul(step(1.5, abs(p.z))))).mul(turn).mul(6)))
     .add(WHITE.mul(tailL).mul(whiteT).mul(i.reverse ?? float(0)).mul(3.2));
@@ -153,12 +156,12 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const row = floor(fract(i.seed.mul(57.3)).mul(PLATES.length)), plateC = texture(plateMap(), vec2(e.z, float(1).sub(row.add(e.w.oneMinus()).div(PLATES.length))) as unknown as V2).rgb;
   const pick = (list: readonly (readonly [F, V3])[], other: V3): V3 => list.reduce<V3>((o, [k, v]) => mix(o, v, k), other);
   const albedo = pick([
-    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust)], [gap, vec3(0.004)], [headL, headC.mul(0.5)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.02, c.windshield[0][1] + 0.05, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
+    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust)], [gap, vec3(0.004)], [headL, headC.mul(0.42)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.02, c.windshield[0][1] + 0.05, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
     [is(PART.black), vec3(0.018)], [is(PART.seat), seatC.mul(seam)], [is(PART.trim), vec3(0.022)], [is(PART.skin), vec3(0.42, 0.25, 0.17)], [is(PART.cloth), coat3], [is(PART.hair), hairC], [lens, bowl.mul(0.35)], [is(PART.plate), plateC.mul(0.85)], [is(PART.amber), vec3(0.5, 0.14, 0.012)], [is(PART.tissue), vec3(0.75)], [is(PART.well), vec3(0.02, 0.018, 0.016)], ...(cut ? [] : [[pane, vec3(0.012, 0.014, 0.016)]] as const),
   ], vec3(0.02)).mul(max(is(PART.chrome), max(trimC, is(PART.mirror))).oneMinus());
   const chrome = max(max(is(PART.chrome), trimC), is(PART.mirror)), glassy = max(max(lampAny, lens), cut ? float(0) : pane), shine = painted.mul(dust.mul(0.9).oneMinus()).mul(cap.oneMinus());
-  const f0 = pick([[painted, body.mul(metal).mul(0.75).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [glassy, vec3(0.05)], [lens, bowl.mul(0.55)]], vec3(0.03));
-  const rough = pick1([[painted, mix(float(0.46), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [is(PART.plate), float(0.4)]], float(0.75));
+  const f0 = pick([[painted, body.mul(metal).mul(0.95).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [glassy, vec3(0.05).add(headC.mul(headL).mul(0.2))], [lens, bowl.mul(0.55)]], vec3(0.03));
+  const rough = pick1([[painted, mix(mix(float(0.5), float(0.31), flakes), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [is(PART.plate), float(0.4)]], float(0.75));
   const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, within ? mix(float(0.5), float(1.15), within) as unknown as F : float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
   const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(within ? albedo.mul(vec3(1.12, 1, 0.86)).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(inner).mul(within).mul(0.75) as unknown as V3 : vec3(0)).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
   // Дверь рисует та же сетка: кузов пропускает её место, створка оставляет только его.
@@ -213,11 +216,11 @@ export function glassMaterial(c: CarShape, noise: THREE.Texture, door?: DoorInpu
 /** Колесо: шина, диск со спицами, тормоз. Ось вдоль X, радиус 1. */
 export function wheelGeometry(detail: number, steel = false): THREE.BufferGeometry {
   const w = 0.62, seg = detail > 0 ? 28 : 12;
-  const parts: THREE.BufferGeometry[] = [];
-  const tire = [[0.66, -w / 2 + 0.02], [0.72, -w / 2], [0.93, -w / 2], [0.985, -w / 2 + 0.05], [1, -w / 2 + 0.12], [1, -0.13], [0.975, -0.12], [0.975, -0.08], [1, -0.07], [1, 0.07], [0.975, 0.08], [0.975, 0.12], [1, 0.13], [1, w / 2 - 0.12], [0.985, w / 2 - 0.05], [0.93, w / 2], [0.72, w / 2], [0.66, w / 2 - 0.02]];
+  const parts: THREE.BufferGeometry[] = [], R = steel ? 0.66 : 0.735;
+  const tire = [[R, -w / 2 + 0.02], [R + 0.05, -w / 2], [0.93, -w / 2], [0.985, -w / 2 + 0.05], [1, -w / 2 + 0.12], [1, -0.13], [0.975, -0.12], [0.975, -0.08], [1, -0.07], [1, 0.07], [0.975, 0.08], [0.975, 0.12], [1, 0.13], [1, w / 2 - 0.12], [0.985, w / 2 - 0.05], [0.93, w / 2], [R + 0.05, w / 2], [R, w / 2 - 0.02]];
   parts.push(tint(new THREE.LatheGeometry(tire.map(([r, y]) => new THREE.Vector2(r, y)), seg), 0x19191b));
   for (const s of [1, -1]) {
-    const disc = [[0.0, 0.2], [0.13, 0.21], [0.17, 0.17]], rim = [[0.6, 0.12], [0.64, 0.24], [0.69, 0.27]], back = [[0, 0.05], [0.62, 0.05]];
+    const disc = [[0.0, 0.2], [0.13, 0.21], [0.17, 0.17]], rim = [[0.665, 0.02], [0.68, 0.14], [0.71, 0.25], [0.735, 0.285], [0.755, 0.285]], back = [[0, 0.0], [0.69, 0.0]], brake = [[0.2, 0.055], [0.5, 0.055], [0.51, 0.03]];
     const lathe = (pts: number[][], hex: number) => parts.push(tint(new THREE.LatheGeometry((s > 0 ? [...pts].reverse() : pts).map(([r, y]) => new THREE.Vector2(r, y! * s)), seg), hex));
     if (steel) {
       // Штампованный диск с прорезями и хромированным колпаком.
@@ -225,12 +228,18 @@ export function wheelGeometry(detail: number, steel = false): THREE.BufferGeomet
       for (let i = 0; i < 12; i++) parts.push(tint(new THREE.SphereGeometry(1, 8, 6).scale(0.026, 0.03, 0.055).translate(0.5, 0.145 * s, 0).rotateY((i / 12) * Math.PI * 2), 0x070707));
       continue;
     }
-    lathe(disc, 0xa9adb1); lathe(rim, 0xb4b8bc); lathe(back, 0x0d0d0e);
-    if (detail === 0) { lathe([[0.17, 0.15], [0.6, 0.14]], 0x7d8184); continue; }
+    lathe(disc, 0x8d9195); lathe(rim, 0x9ea2a6); lathe(back, 0x0b0b0c);
+    if (detail === 0) { lathe([[0.17, 0.15], [0.67, 0.14]], 0x64686b); continue; }
+    lathe(brake, 0x6f7072);
     for (let i = 0; i < 5; i++) for (const o of [-0.13, 0.13]) {
-      const g = new THREE.BoxGeometry(0.5, 0.05, 0.085).translate(0.38, 0.16 * s, 0).rotateY((i / 5) * Math.PI * 2 + o);
-      parts.push(tint(g, 0xa4a8ac));
+      // Спица сужается к середине, к ободу выгнута наружу, грани скошены.
+      const g = new THREE.BoxGeometry(0.58, 0.07, 0.1, 3, 1, 2), q = g.getAttribute('position');
+      for (let k = 0; k < q.count; k++) { const t = q.getX(k) / 0.58 + 0.5, mid = Math.abs(q.getZ(k)) < 0.01; q.setXYZ(k, q.getX(k), q.getY(k) + s * (0.065 * t * t + (mid && q.getY(k) * s > 0 ? 0.018 : 0)), q.getZ(k) * (0.62 + 0.5 * t)); }
+      g.computeVertexNormals();
+      parts.push(tint(g.translate(0.4, 0.155 * s, 0).rotateY((i / 5) * Math.PI * 2 + o * 1.25), 0x93979b));
     }
+    for (let i = 0; i < 5; i++) parts.push(tint(new THREE.CylinderGeometry(0.021, 0.021, 0.03, 6).translate(0.1, 0.205 * s, 0).rotateY((i / 5) * Math.PI * 2 + 0.6), 0x3a3b3d));
+    parts.push(tint(new THREE.BoxGeometry(0.16, 0.05, 0.34).translate(0.48, 0.075 * s, 0), 0x232425));
   }
   return merge(parts).rotateZ(Math.PI / 2);
 }

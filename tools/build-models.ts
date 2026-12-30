@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { CAR_SHAPES, type CarShape } from '../src/world/carShapes.ts';
 import { simplify, surfaceNets } from './mesh.ts';
 import { packModels, type PackedMesh } from '../src/world/models.ts';
-import { glassOf } from '../src/world/carMaps.ts';
+import { glassOf, nichesOf } from '../src/world/carMaps.ts';
 import { polygonDistance, rasterize, roundCorners, type P2 } from '../src/world/sdf.ts';
 import { Assembly, cabin, classicTrim, driver, trims, wells } from './car-parts.ts';
 
@@ -30,6 +30,7 @@ function carField(c: CarShape): (x: number, y: number, z: number) => number {
   const sideGlass = raster2(glass.side, -2.6, 0.7, 5.2, 1.5), frontGlass = raster2(glass.windshield, -1.1, 0.7, 2.2, 1.6), rearGlass = raster2(glass.rear, -1.1, 0.7, 2.2, 1.6);
   /** Стекло утоплено в проём, резинка вокруг чуть выступает. */
   const inset = (d: number) => deep * step(0.007, -0.007, d) - 0.003 * Math.exp(-(((d - 0.011) / 0.007) ** 2));
+  const shape = c.id === 'classic' ? null : relief(c);
   return (x, y, z) => {
     const u = (x / w) ** 2;
     // Стёкла и бамперы выгнуты: у бортов точка ближе к середине машины.
@@ -38,7 +39,46 @@ function carField(c: CarShape): (x: number, y: number, z: number) => number {
     if (y > belt - 0.06) { f += inset(sideGlass(z, y)); a += inset(z > c.windshield[1][0] - 0.1 ? frontGlass(x, y) : z < c.rear[1][0] + 0.1 ? rearGlass(x, y) : 9); }
     // Губа арки: тонкий выступ вокруг выреза.
     for (const az of c.axles) { const r = Math.hypot(z - az, y - c.wheel - 0.015) - c.arch, lip = 0.009 * Math.exp(-(((r - 0.016) / 0.016) ** 2)); b -= lip; f -= lip; }
-    return smax(smax(a, b, c.round), f, c.round * 0.8);
+    if (shape) { f -= shape.flank(z, y); a -= shape.hood(Math.abs(x), y, z); }
+    const d = smax(smax(a, b, c.round), f, c.round * 0.8);
+    return shape ? d - shape.ends(Math.abs(x), y, z) : d;
+  };
+}
+/**
+ * Лепка панелей: плечевая линия и подрез дверей, расширенные арки, рёбра капота, бампера и ниши.
+ * Возвращает, насколько поверхность выступает наружу, м.
+ */
+function relief(c: CarShape) {
+  const zs = c.side.map((p) => p[0]), nose = Math.max(...zs), tail = Math.min(...zs), belt = c.windshield[0][1], w = Math.max(...c.plan.map((p) => p[1])), [z0] = c.windshield[0], box = belt - c.sill;
+  const { vent } = nichesOf(c), area = (p: readonly P2[], n = 2) => { const q = roundCorners(p, n, true, 0.16); return raster2((x, y) => polygonDistance(q, x, y), -0.05, 0.05, 1.2, 1.7); };
+  const headLow = Math.min(...c.head.map((p) => p[1])), tailLow = Math.min(...c.tail.map((p) => p[1])), grille = area(c.grille, 1), intake = area(c.intake), head = area(c.head), lamp = area(c.tail), pod = vent && area(vent, 1), py = c.plateY[1], plate = area([[-0.34, py - 0.09], [0.34, py - 0.09], [0.34, py + 0.1], [-0.34, py + 0.1]], 1);
+  const pit = (d: number, depth: number) => -depth * step(-0.003, -0.036, d), sedan = c.rear[0][0] - tail > 0.4;
+  return {
+    flank(z: number, y: number): number {
+      const ends = step(nose - 0.22, nose - 0.7, z) * step(tail + 0.12, tail + 0.5, z), sh = belt - box * 0.2 - z * 0.022, t = y - sh;
+      // Острое ребро, под ним дверь уходит внутрь и плавно возвращается к низу.
+      const cut = -0.02 * step(0.004, -0.03, t) * step(-box * 0.5, -0.045, t), edge = 0.006 * Math.exp(-((t / 0.016) ** 2));
+      const low = c.sill + box * 0.16 - z * 0.012, mid = step(c.axles[0] - c.arch + 0.1, c.axles[0] - c.arch - 0.12, z) * step(c.axles[1] + c.arch - 0.1, c.axles[1] + c.arch + 0.12, z), skirtLine = 0.011 * Math.exp(-(((y - low) / 0.03) ** 2)) * mid;
+      let arch = 0;
+      for (const az of c.axles) { const r = Math.hypot(z - az, y - c.wheel - 0.015) - c.arch; arch = Math.max(arch, 0.017 * step(0.11, 0.045, r)); }
+      return (cut + edge) * ends * (1 - arch / 0.017) + skirtLine + arch;
+    },
+    hood(x: number, y: number, z: number): number {
+      if (z < z0 || y < belt - 0.4) return 0;
+      const k = (z - z0) / (nose - z0), line = w * 0.56 - k * w * 0.12, long = step(0, 0.2, k) * step(0.95, 0.6, k);
+      return long * (0.011 * step(line + 0.016, line - 0.012, x) - 0.006 * step(0.2, 0.05, x));
+    },
+    ends(x: number, y: number, z: number): number {
+      if (z > nose - 0.55) {
+        const g = step(nose - 0.55, nose - 0.3, z), split = headLow - 0.035;
+        return g * (0.02 * step(split + 0.005, split - 0.02, y) * step(c.sill - 0.02, c.sill + 0.06, y) + 0.012 * step(c.sill + 0.05, c.sill + 0.01, y) * step(c.sill - 0.09, c.sill - 0.04, y) + pit(grille(x, y), 0.03) + pit(intake(x, y), 0.045) + (pod ? pit(pod(x, y), 0.035) : 0) + pit(head(x, y), 0.007));
+      }
+      if (z < tail + 0.5) {
+        const g = step(tail + 0.5, tail + 0.28, z), split = tailLow - 0.035, lip = sedan ? 0.016 * Math.exp(-(((y - c.rear[0][1] + 0.055) / 0.022) ** 2)) * step(tail + 0.3, tail + 0.1, z) : 0;
+        return g * (0.024 * step(split + 0.005, split - 0.022, y) * step(c.sill - 0.01, c.sill + 0.09, y) + pit(plate(x, y), 0.018) + pit(lamp(x, y), 0.006)) + lip;
+      }
+      return 0;
+    },
   };
 }
 /** То же для готовой функции расстояния на прямоугольнике. */
@@ -53,7 +93,7 @@ function buildCars(): void {
   for (const c of CAR_SHAPES) {
     const zs = c.side.map((p) => p[0]), top = Math.max(...c.side.map((p) => p[1])), w = Math.max(...c.plan.map((p) => p[1])) + 0.05, own = c.id === 'classic' || c.id === 'offroad' || c.id === 'coupe' || c.id === 'cab', hero = c.id === 'classic', glass = glassOf(c);
     const raw = surfaceNets(carField(c), [-w, 0.05, Math.min(...zs) - 0.06], [w, top + 0.06, Math.max(...zs) + 0.06], own ? 0.017 : 0.021);
-    const lods = (own ? [11000, 2600, 520] : [5200, 1200, 280]).map((n) => simplify(raw, n, 0.8, 0.02));
+    const lods = (own ? [c.id === 'cab' || c.id === 'offroad' ? 13000 : c.id === 'classic' ? 11000 : 7000, 2600, 520] : [5600, 1700, 280]).map((n) => simplify(raw, n, 0.8, 0.02));
     // Стёкла отдельно: та же поверхность там, где есть проём.
     const l = lods[0]!, clear: number[] = [];
     for (let i = 0; i < l.idx.length; i += 3) {

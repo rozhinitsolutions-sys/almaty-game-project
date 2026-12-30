@@ -21,6 +21,13 @@ export function glassOf(c: CarShape) {
   return { side: (z: number, y: number) => { let d = 9; for (const w of side) d = Math.min(d, polygonDistance(w, z, y)); return d; }, windshield, rear, widthAt };
 }
 
+/** Чёрные ниши по краям переднего бампера и диффузор под задним: правая половина, x, y. */
+export function nichesOf(c: CarShape): { vent: P2[] | null; diffuser: P2[] | null } {
+  if (c.id === 'classic') return { vent: null, diffuser: null };
+  const ix = c.intake.length ? Math.max(...c.intake.map((p) => p[0])) : 0.5, ys = c.intake.map((p) => p[1]), x0 = ix + 0.09, x1 = Math.min(x0 + 0.15, Math.max(...c.plan.map((p) => p[1])) - 0.12), lo = Math.min(...ys), hi = Math.max(...ys), y0 = lo + (hi - lo) * 0.25, y1 = lo + (hi - lo) * 0.66;
+  return { vent: x1 - x0 > 0.07 ? [[x0, y1], [x0 - 0.02, y0], [x1, y0 + 0.02], [x1 + 0.02, y1 - 0.03]] : null, diffuser: [[-0.62, c.sill + 0.1], [0.62, c.sill + 0.1], [0.7, c.sill - 0.1], [-0.7, c.sill - 0.1]] };
+}
+
 const mirror = (p: readonly P2[]): P2[] => p.map(([a, b]) => [-a, b]);
 const planAt = (c: CarShape, z: number): number => { const p = c.plan; for (let i = 1; i < p.length; i++) if (p[i]![0] <= z) { const [az, ax] = p[i - 1]!, [bz, bx] = p[i]!; return ax + ((bx - ax) * (z - az)) / (bz - az || 1); } return p[p.length - 1]![1]; };
 
@@ -81,8 +88,10 @@ export function carMap(c: CarShape): Uint8Array<ArrayBuffer> {
   if (c.head.length) rasterize(many([area(c.head), area(mirror(c.head))]), -P, 0, wide, ne, h, R, signed(2, 0, v2));
   rasterize(many([area(c.tail), area(mirror(c.tail))]), -P, 0, wide, ne, h, R, signed(2, u2, v2));
   const low = [area(c.grille, 1), (_: number, y: number) => y - c.sill];
+  const { vent, diffuser } = nichesOf(c);
   if (c.intake.length) low.push(area(c.intake));
+  if (vent) { const f = area(vent, 1); low.push((x, y) => f(x, y) - 0.012); }
   rasterize(many(low), -P, 0, wide, ne, h, R, signed(3, 0, v2));
-  rasterize(many([(_, y) => y - c.sill - 0.03, ...(classic ? [] : [area(box(0, c.plateY[1] + 0.085, 0.66, 0.03), 0)])]), -P, 0, wide, ne, h, R, signed(3, u2, v2));
+  rasterize(many([(_, y) => y - c.sill - 0.03, ...(classic ? [] : [area(box(0, c.plateY[1] + 0.085, 0.66, 0.03), 0), area(diffuser!, 1)])]), -P, 0, wide, ne, h, R, signed(3, u2, v2));
   return out;
 }

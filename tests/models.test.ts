@@ -2,7 +2,8 @@ import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BONES, PART, type PeopleMeta } from '../src/world/bones';
-import { CAR_SHAPES } from '../src/world/carShapes';
+import { nichesOf } from '../src/world/carMaps';
+import { CAR_SHAPES, lampZ } from '../src/world/carShapes';
 import { packModels, unpackModels } from '../src/world/models';
 import { polygonDistance } from '../src/world/sdf';
 
@@ -46,6 +47,26 @@ describe('модели', () => {
       const p = meshes.get(`${c.id}0`)!.position; let w = 0, l = 0;
       for (let i = 0; i < p.length; i += 3) { w = Math.max(w, Math.abs(p[i]!)); l = Math.max(l, Math.abs(p[i + 2]!)); }
       expect(w * 2).toBeGreaterThan(1.5); expect(w * 2).toBeLessThan(2.5); expect(l * 2).toBeGreaterThan(3.4); expect(l * 2).toBeLessThan(6.5);
+    }
+  });
+
+  it('кузова: панели вылеплены, детали не торчат из кузова, треугольников в меру', () => {
+    const { meshes } = load('cars.bin'), tris = (n: string) => meshes.get(n)!.index.length / 3;
+    for (const c of CAR_SHAPES) {
+      const own = ['coupe', 'classic', 'offroad', 'cab'].includes(c.id);
+      expect(tris(`${c.id}0`), c.id).toBeLessThan(own ? 26000 : 12500); expect(tris(`${c.id}1`), c.id).toBeLessThan(3600); expect(tris(`${c.id}2`), c.id).toBeLessThan(1100);
+      // Номера и выхлоп не висят в воздухе: за крайние точки силуэта выступают на несколько сантиметров.
+      const zs = c.side.map((q) => q[0]), p = meshes.get(`${c.id}0`)!.position; let lo = 9, hi = -9;
+      const out = c.id === 'classic' ? 0.12 : 0.09; // у классики выносные хромированные бамперы
+      for (let i = 2; i < p.length; i += 3) { lo = Math.min(lo, p[i]!); hi = Math.max(hi, p[i]!); }
+      expect(hi, c.id).toBeLessThan(Math.max(...zs) + out); expect(lo, c.id).toBeGreaterThan(Math.min(...zs) - out);
+      // Свечение фар и фонарей сидит на самой поверхности: сбоку она дальше от края, чем посередине.
+      const x = c.tail.reduce((q, v) => q + v[0] / c.tail.length, 0); expect(lampZ(c, x, -1), c.id).toBeLessThan(c.axles[1]); expect(lampZ(c, x, -1)).toBeGreaterThanOrEqual(lampZ(c, 0, -1)); expect(lampZ(c, x, 1)).toBeLessThanOrEqual(lampZ(c, 0, 1));
+      const { vent, diffuser } = nichesOf(c);
+      if (c.id === 'classic') { expect(vent).toBeNull(); expect(diffuser).toBeNull(); continue; }
+      // Ниша бампера сбоку от воздухозаборника и не шире кузова.
+      const half = Math.max(...c.plan.map((q) => q[1]));
+      if (vent) for (const [x] of vent) { expect(x).toBeGreaterThan(c.intake.length ? Math.max(...c.intake.map((q) => q[0])) : 0.4); expect(x).toBeLessThan(half); }
     }
   });
 

@@ -189,17 +189,17 @@ export const farSun = (up: F, out?: V3): F => {
  */
 export const around = (noise: THREE.Texture, R: V3): V3 => {
   const seen = texture(openMap, positionWorld.xz.sub(cityAt).div(citySize)).r, o = mix(seen, float(1), U.aloft.max(within(positionWorld.xz).oneMinus())), flat = length(R.xz).max(0.03), rise = R.y.div(flat), az = R.xz.div(flat) as unknown as V2;
-  const big = texture(noise, az.mul(0.34).add(positionWorld.xz.div(67))).r, small = texture(noise, az.mul(1.6).add(positionWorld.xz.div(29))).r;
+  const big = texture(noise, az.mul(0.34).add(positionWorld.xz.div(67))).bias(float(2)).r, small = texture(noise, az.mul(1.6).add(positionWorld.xz.div(29))).bias(float(3)).r;
   // Стены и кроны пёстрые и по высоте, иначе на капоте тянутся полосы.
-  const patch = texture(noise, az.mul(1.1).add(positionWorld.xz.div(41)).add(vec2(rise.mul(0.9), rise.mul(-0.7)).clamp(-2, 2)) as unknown as V2).r;
+  const patch = texture(noise, az.mul(1.1).add(positionWorld.xz.div(41)).add(vec2(rise.mul(0.9), rise.mul(-0.7)).clamp(-2, 2)) as unknown as V2).bias(float(3)).r;
   // На узких и гнутых деталях отражение меняется за пиксель: там контур размывается.
   const blur = fwidth(R.x).add(fwidth(R.y)).add(fwidth(R.z)).mul(0.8).clamp(0, 1.5);
-  const top = float(1).sub(o).mul(1.7).add(0.1).mul(big.mul(1.7).sub(0.1)).add(small.sub(0.5).mul(0.3)).sub(U.aloft.mul(0.25));
+  const top = float(1).sub(o).mul(1.7).add(0.1).mul(big.mul(1.7).sub(0.1)).add(small.sub(0.5).mul(0.16)).sub(U.aloft.mul(0.25));
   const wall = U.key.mul(0.24).add(U.sky.mul(0.5)).mul(mix(vec3(0.075, 0.1, 0.04), vec3(0.36, 0.32, 0.26), smoothstep(0.3, 0.7, patch)));
   const road = U.key.mul(max(U.keyDir.y, 0)).mul(o).mul(0.09).add(U.sky.mul(0.11));
   const far = texture(lampMap, positionWorld.xz.add(az.mul(13)).sub(U.lampAt).div(LAMP_SIZE)).rgb, near = texture(lampMap, positionWorld.xz.add(az.mul(2.5)).sub(U.lampAt).div(LAMP_SIZE)).rgb;
   const glint = far.mul(smoothstep(0.32, 0, rise.sub(0.55).abs())).mul(smoothstep(0.46, 0.72, patch)).mul(4);
-  const upper = mix(wall, horizon(R, max(R.y, 0.0005).asin()), smoothstep(blur.add(0.14).negate(), blur.add(0.2), rise.sub(top))).add(glint.add(vec3(0.011, 0.0085, 0.0065)).mul(U.night));
+  const upper = mix(wall, horizon(R, max(R.y, 0.0005).asin()), smoothstep(blur.add(0.2).negate(), blur.add(0.28), rise.sub(top))).add(glint.add(vec3(0.011, 0.0085, 0.0065)).mul(U.night));
   return mix(upper, road.add(near.mul(U.night).mul(0.5)), smoothstep(0.03, -0.06, R.y));
 };
 /** Свет, отражённый от освещённых солнцем стен и земли: чем меньше видно неба, тем его больше. */

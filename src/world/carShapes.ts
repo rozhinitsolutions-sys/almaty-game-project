@@ -157,6 +157,12 @@ export const CAR_SHAPES: readonly CarShape[] = [
 ];
 /** Что за деталь: номер лежит в первом байте extra каждой вершины. Во втором затенение, дальше место на детали. */
 export const PART = { shell: 0, black: 1, chrome: 2, seat: 3, trim: 4, lens: 5, skin: 6, cloth: 7, paint: 8, white: 9, mirror: 10, hair: 11, plate: 12, amber: 13, tissue: 14, well: 15 } as const;
+/** Где на кузове (z) поверхность фары или фонаря, стоящих в x от середины: спереди end 1, сзади -1. Углы машины скруглены. */
+export function lampZ(c: CarShape, x: number, end: 1 | -1): number {
+  const p = c.plan, n = p.length, at = (i: number) => p[end > 0 ? i : n - 1 - i]!;
+  for (let i = 1; i < n; i++) if (at(i)[1] >= x) { const [az, ax] = at(i - 1), [bz, bx] = at(i); return x <= ax ? az : az + ((bz - az) * (x - ax)) / (bx - ax || 1); }
+  return at(0)[0];
+}
 /** Ряды сидений: z спинки. */
 export const SEATS: Record<string, readonly number[]> = { sedan: [-0.12, -0.98], hatch: [-0.02, -0.86], crossover: [-0.02, -0.9], suv: [0.12, -0.8, -1.55], van: [0.82, -0.3, -1.3], saloon: [-0.14, -1.0], cab: [-0.14, -1.0], classic: [-0.16, -0.86], offroad: [0.02, -0.9], coupe: [-0.34] };
 /** Сколько первых моделей ездит в потоке; остальные — машины игрока. */
