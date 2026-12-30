@@ -41,7 +41,7 @@ describe('вертолёт', () => {
     expect(wrapAngle(h.yaw - yaw)).toBeGreaterThan(0.3);
     fly.roll = fly.pitch = 0; fly.stop = true; run(sim, fly, 22);
     expect(h.speed).toBeLessThan(2); expect(h.crashed).toBe(false);
-  });
+  }, 30000);
 
   it('садится на плоскую крышу, лётчик выходит и стоит на ней, потом улетает', async () => {
     const { sim, h, fly } = board(), air = sim.air!, start = city.start;

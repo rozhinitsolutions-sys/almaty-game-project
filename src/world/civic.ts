@@ -13,7 +13,7 @@ const STONE: Rgb = [0.84, 0.81, 0.73], MARBLE: Rgb = [0.92, 0.91, 0.88], CONCRET
 const TAU = Math.PI * 2;
 
 /** Место здания: сетка, высоты земли в своих осях, самая низкая точка под контуром. */
-function site(ground: Ground, ring: readonly P2[], flood: number): { g: Group; m: Modeller; r: P2[]; at: (u: number, v: number) => number; low: number; high: number } {
+export function site(ground: Ground, ring: readonly P2[], flood: number): { g: Group; m: Modeller; r: P2[]; at: (u: number, v: number) => number; low: number; high: number } {
   const c = middle(ring), g = new Group(c[0], c[1], ground, flood), { m } = g, r = g.ring(ring), y0 = ground(m.x, m.z), at = (u: number, v: number): number => ground(m.x + u, m.z + v) - y0 + 0.12, h = r.map((p) => at(p[0], p[1]));
   return { g, m, r, at, low: Math.min(...h) - 1.5, high: Math.max(...h) };
 }

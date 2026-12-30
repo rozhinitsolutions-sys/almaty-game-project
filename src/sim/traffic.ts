@@ -794,6 +794,8 @@ export class Traffic {
     c.mode = LOOSE; c.loose = 0; c.hazard = true; c.ghost = -1; c.latTo = 0; c.v = 0;
   }
 
+  /** Задетая машина стоит уже давно, а сосед по полосе тоже не едет. */
+  private waits(c: Vehicle, n: number): boolean { return c.loose > T.share && this.owner(n).v < 0.3; }
   /** После удара водитель возвращается на свою полосу, а на перекрёстке на траекторию, если она рядом и он не развёрнут. */
   rejoin(c: Vehicle): boolean {
     const { paths, laneTotal } = this.net;
@@ -817,8 +819,9 @@ export class Traffic {
     side = -(c.x - this.a.x) * this.a.tz + (c.z - this.a.z) * this.a.tx;
     if (this.a.tx * Math.sin(c.yaw) + this.a.tz * Math.cos(c.yaw) < 0.35) return false;
     const f = this.after(bl, bs - c.half, c.id), b = this.lastBefore(bl, bs, c.id);
-    if (f >= 0 && this.nodeS[f]! - bs < c.half + this.owner(f).half + 0.5) return false;
-    if (b >= 0 && bs - this.nodeS[b]! < c.half + this.owner(b).half + 1 + this.owner(b).v) return false;
+    // Сосед стоит и сам ждёт нас: место уже поделено, иначе оба ждут друг друга вечно и запирают улицу.
+    if (f >= 0 && this.nodeS[f]! - bs < c.half + this.owner(f).half + 0.5 && !this.waits(c, f)) return false;
+    if (b >= 0 && bs - this.nodeS[b]! < c.half + this.owner(b).half + 1 + this.owner(b).v && !this.waits(c, b)) return false;
     c.mode = DRIVE; c.path = bl; c.s = bs; c.prev = -1; c.lat = side; c.latTo = 0; c.v = 0; c.hazard = false; c.stuck = c.wait = 0; c.sinceChange = 0; c.tick = 0; c.obGap = c.crossGap = FAR;
     c.held = -1;
     if (bl < laneTotal) { c.turn = this.choose(c, null); this.ease(c); return true; }

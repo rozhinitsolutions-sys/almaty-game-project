@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, faceDirection, float, Fn, int, ivec2, max, mix, normalize, normalLocal, positionGeometry, sin, step, texture, textureLoad, uv, varying, vec2, vec3 } from 'three/tsl';
+import { attribute, cross, dFdx, dFdy, faceDirection, float, Fn, fwidth, int, ivec2, max, mix, normalize, normalLocal, normalView, positionGeometry, positionView, sign, sin, step, texture, textureLoad, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { BODIES, bodyOf, BONES, isWoman, PART, personRandom, type Body, type PeopleMeta } from '../world/bones';
 import type { PackedMesh } from '../world/models';
 import { packedGeometry } from './cars';
@@ -74,7 +74,7 @@ export class Humans {
   }
 
   private material(noise: THREE.Texture, atlas: THREE.DataArrayTexture, layer: number): THREE.MeshStandardNodeMaterial {
-    const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
     const row = int(attribute<'float'>('row', 'float')), ex = attribute<'vec4'>('extra', 'vec4');
     const at = (x: THREE.Node<'int'>) => textureLoad(this.tex, ivec2(x, row));
     const part = varying(ex.w);
@@ -100,8 +100,17 @@ export class Humans {
     const quilt = sin(q.y.mul(70)).abs().pow(0.6).mul(0.4).add(0.66), plainMap = mix(map.rgb, vec3(0.4), max(warm.mul(0.85), covered));
     const c = plainMap.mul(dye).mul(cloth.add(covered).clamp(0, 1).mix(float(1), fold)).mul(warm.mix(float(1), quilt.mul(0.8))).min(0.85);
     // Изнанка одежды в тени: в пройме рукава она иначе светится щелью.
-    mat.colorNode = c.mul(mix(float(1), float(0.15), cloth.clamp(0, 1).mul(step(faceDirection, 0))));
-    mat.maskNode = map.a.greaterThan(hair.mix(float(-1), float(0.24)));
+    // Край причёски, бровей и ресниц мягкий: пряди редеют, а не обрываются ступенькой.
+    const lock = map.a.sub(0.4).div(fwidth(map.a).max(0.05)).add(0.5).clamp(0, 1), alpha = hair.mix(float(1), lock);
+    mat.colorNode = vec4(c.mul(mix(float(1), float(0.15), cloth.clamp(0, 1).mul(step(faceDirection, 0)))), alpha);
+    mat.maskNode = alpha.greaterThan(0.02);
+    mat.maskShadowNode = map.a.greaterThan(hair.mix(float(-1), float(0.3)));
+    // Рельеф: швы, складки и вязка ткани, пряди и кожа ловят свет. Высота в метрах берётся с рисунка, поэтому вдали рельеф пропадает сам.
+    const lum = (at: THREE.Node<'vec2'>): F => texture(atlas, at).depth(int(layer)).rgb.dot(vec3(0.4, 0.45, 0.15)) as unknown as F, here = uv();
+    const deep = cloth.mul(warm.oneMinus()).mul(0.007).add(hair.mul(0.008)).add(skin.mul(0.004)).add(is(PART.shoes).mul(0.006)).add(is(PART.plain).mul(0.006)), h0 = lum(here);
+    const hx = lum(here.add(dFdx(here))).sub(h0).mul(deep), hy = lum(here.add(dFdy(here))).sub(h0).mul(deep);
+    const sx = dFdx(positionView), sy = dFdy(positionView), r1 = cross(sy, normalView), r2 = cross(normalView, sx), det = sx.dot(r1).mul(faceDirection);
+    mat.normalNode = normalize(normalView.mul(det.abs()).sub(r1.mul(hx).add(r2.mul(hy)).mul(sign(det)))) as unknown as THREE.Node<'vec3'>;
     mat.roughnessNode = float(0.92).sub(hair.mul(0.4)).sub(eye.mul(0.75)).sub(skin.mul(covered.oneMinus()).mul(0.38)).sub(is(PART.shoes).mul(0.35));
     mat.emissiveNode = lampLight(c, max(normalLocal.y, 0).mul(0.4).add(0.5));
     return mat;

@@ -17,12 +17,18 @@ interface Look {
   skin: string; hair: string; shoes: string; outfit: string; brow: string; hat?: string;
   /** Одежда целиком остаётся как на рисунке. */
   keep?: boolean;
+  /** Треугольников вблизи: у героев больше, их видно всегда. */
+  count?: number;
 }
 const YM: [string, number][] = [['asian-male-young', 0.65], ['caucasian-male-young', 0.35]], YF: [string, number][] = [['asian-female-young', 0.65], ['caucasian-female-young', 0.35]];
 const MM: [string, number][] = [['asian-male-young', 0.35], ['asian-male-old', 0.3], ['caucasian-male-young', 0.2], ['caucasian-male-old', 0.15]], MF: [string, number][] = [['asian-female-young', 0.4], ['asian-female-old', 0.25], ['caucasian-female-young', 0.35]];
+/** Спокойное лицо: без этого брови сведены и человек смотрит сердито. */
+const CALM: [string, number][] = [['mouth-angles-up', 0.55], ['eyebrows-angle-up', 0.8], ['eyebrows-trans-up', 0.35], ['l-eye-height2-incr', 0.12], ['r-eye-height2-incr', 0.12]];
 const FIT_M: [string, number] = ['male-young-averagemuscle-averageweight-idealproportions', 0.5], FIT_F: [string, number] = ['female-young-averagemuscle-averageweight-idealproportions', 0.6], SLIM: [string, number] = ['universal-female-young-averagemuscle-minweight', 0.3];
+/** Одежда, снятая с настоящей ткани: складки остаются с рисунка. */
+const PHOTO = new Set(['male_casualsuit01']);
 const LOOKS: Look[] = [
-  { id: 'hero', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes02', outfit: 'male_casualsuit05', brow: 'eyebrow008' },
+  { id: 'hero', targets: [['asian-male-young', 0.5], ['caucasian-male-young', 0.5], FIT_M, ['torso-vshape-decr', 0.35]], skin: 'skin_young_asian_male', hair: 'hair_short02', shoes: 'shoes02', outfit: 'male_casualsuit01', brow: 'eyebrow008', count: 13500 },
   { id: 'tee', targets: [...YM, FIT_M], skin: 'skin_young_asian_male', hair: 'hair_short04', shoes: 'shoes02', outfit: 'male_casualsuit04', brow: 'eyebrow008' },
   { id: 'shirt', targets: [...MM, FIT_M], skin: 'skin_middleage_asian_male', hair: 'hair_short02', shoes: 'shoes04', outfit: 'male_casualsuit03', brow: 'eyebrow008' },
   { id: 'suit', targets: [...MM, ['universal-male-old-averagemuscle-maxweight', 0.12]], skin: 'skin_middleage_caucasian_male', hair: 'hair_short02', shoes: 'shoes03', outfit: 'toigo_male_double-breasted_suit', brow: 'eyebrow008' },
@@ -32,7 +38,7 @@ const LOOKS: Look[] = [
   { id: 'dress', targets: [['asian-female-young', 0.4], ['caucasian-female-young', 0.6], FIT_F, SLIM], skin: 'skin_young_caucasian_female', hair: 'hair_long01', shoes: 'shoes04', outfit: 'toigo_halter_dress_midi', brow: 'eyebrow001' },
   { id: 'office', targets: [...YF, FIT_F], skin: 'skin_young_asian_female', hair: 'hair_toigo_inverted_bob', shoes: 'shoes03', outfit: 'toigo_female_double-breasted_suit', brow: 'eyebrow001' },
   { id: 'granny', targets: [['asian-female-old', 0.75], ['caucasian-female-old', 0.25], ['universal-female-old-averagemuscle-maxweight', 0.3]], skin: 'skin_old_asian_female', hair: 'hair_bob02', shoes: 'shoes04', outfit: 'female_elegantsuit01', brow: 'eyebrow001' },
-  { id: 'heroine', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes02', outfit: 'female_casualsuit01', brow: 'eyebrow001' },
+  { id: 'heroine', targets: [['asian-female-young', 0.55], ['caucasian-female-young', 0.45], FIT_F, SLIM], skin: 'skin_young_asian_female', hair: 'hair_long01', shoes: 'shoes02', outfit: 'female_casualsuit01', brow: 'eyebrow001', count: 13500 },
 ];
 
 type V3 = [number, number, number];
@@ -95,7 +101,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
   }
   const skeleton = JSON.parse(text('default.mhskel')) as { bones: Record<string, { head: string; tail: string }>; joints: Record<string, number[]> };
   const v = Float64Array.from(base);
-  for (const [name, w] of look.targets) for (const l of text(`${name}.target`).split('\n')) {
+  for (const [name, w] of [...look.targets, ...CALM]) for (const l of text(`${name}.target`).split('\n')) {
     if (!l || l[0] === '#') continue;
     const [i, x, y, z] = l.trim().split(/\s+/).map(Number) as [number, number, number, number];
     v[i * 3]! += x * w; v[i * 3 + 1]! += y * w; v[i * 3 + 2]! += z * w;
@@ -146,6 +152,8 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     for (let i = 0; i < uvs.length; i += 2) uv.push([uvs[i]!, 1 - uvs[i + 1]!]);
     let o = 0; const quad = fv.length === size.length * 4;
     for (const c of size) { faces.push(Array.from({ length: c }, (_, k) => [fv[o + k]!, fu[o + k]!])); o += quad ? 4 : c; }
+    // В этом наборе ботинки нарисованы вместе с одеждой: свои надеваются отдельно.
+    if (name === 'outfit_male_casualsuit01') { const own = (f: [number, number][]) => f.every(([, u]) => { const [x, y] = uv[u]!; return (x < 0.31 && y < 0.285) || (x > 0.71 && y < 0.2); }); const left = faces.filter((f) => !own(f)); faces.length = 0; faces.push(...left); }
     const m = meta.material;
     return { kind, P: out, uv, faces, W, F, tex: m ? strip(m.diffuse) : 'eyes_brown', ...(m?.normal ? { bumps: strip(m.normal) } : {}), fine, share, ...over };
   };
@@ -153,8 +161,9 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     wear(`outfit_${look.outfit}`, 'outfit', 1, 0.36),
     wear(`shoes_${look.shoes}`, 'shoes', 0.9, 0.09),
     wear(look.hair, 'hair', 1.25, 0.17),
-    wear('eyes_low-poly', 'eye', 3.4, 0.025, { tex: 'eyes_brown' }),
-    wear(`eyebrows_${look.brow}`, 'brow', 2.2, 0.015),
+    wear('eyes_low-poly', 'eye', 3.4, 0.025, { tex: 'eyes_darkbrown' }),
+    wear(`eyebrows_${look.brow}`, 'brow', 3, 0.02),
+    wear('eyelashes_eyelashes01', 'brow', 2.6, 0.02),
     ...(look.hat ? [wear(look.hat, 'hat', 0.9, 0.05)] : []),
   ];
   pieces.unshift({ kind: 'skin', P, uv: vt, W: weights, F: fingers, tex: look.skin, fine: 1.9, share: 0.36, faces: bodyFaces.filter((f) => f.filter(([i]) => gone.has(i)).length < 2) });
@@ -321,7 +330,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     const mine = islands.filter((i) => i.part === part), dyed = part !== PART.skin && part !== PART.plain && part !== PART.eye;
     let sum = 0, cnt = 0; const px: number[] = [];
     for (const i of mine) {
-      const src = i.pc.tex, name = !dyed || i.pc.kind !== 'outfit' ? src : part === PART.bottom && !suit && !/dress|elegant/.test(look.outfit) ? `${src}_dye` : `${src}_solid`;
+      const src = i.pc.tex, name = !dyed || i.pc.kind !== 'outfit' || PHOTO.has(look.outfit) ? src : part === PART.bottom && !suit && !/dress|elegant/.test(look.outfit) ? `${src}_dye` : `${src}_solid`;
       const im = await image(src), use = await image(name), nm = i.pc.bumps && i.pc.kind === 'outfit' ? await image(i.pc.bumps) : null;
       const sample = (t: { w: number; h: number; data: Buffer }, x: number, y: number, c: number) => {
         // Среднее по следу пикселя: x, y в пикселях исходного рисунка.
@@ -341,7 +350,9 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
           done[o] = 1;
           let c3: V3 = [lin(sample(use, sx, sy, 0)), lin(sample(use, sx, sy, 1)), lin(sample(use, sx, sy, 2))];
           if (nm) { const nx = sample(nm, sx, sy, 0) / 127.5 - 1, ny = sample(nm, sx, sy, 1) / 127.5 - 1, sh = Math.max(0.45, 1 - (nx * nx + ny * ny) * 0.9 + ny * 0.28); c3 = c3.map((e) => e * sh) as V3; }
-          const al = i.pc.kind === 'hair' || i.pc.kind === 'brow' ? sample(im, sx, sy, 3) * (i.pc.kind === 'brow' ? 0.5 : 1) : 255;
+          // Радужка издали сливается со зрачком в чёрное пятно: делаем её светлее.
+          if (i.pc.kind === 'eye') { const up = 1 + 2.4 * Math.max(0, 1 - (c3[0] + c3[1] + c3[2]) / 0.45); c3 = c3.map((e) => e * up) as V3; }
+          const al = i.pc.kind === 'hair' || i.pc.kind === 'brow' ? sample(im, sx, sy, 3) * (i.pc.kind === 'brow' ? (/brow0/.test(src) ? 0.77 : 1.1) : 1) : 255;
           alpha[o] = al; if (al < 90) done[o] = 2;
           if (dyed) { const gray = c3[0] * 0.3 + c3[1] * 0.5 + c3[2] * 0.2; c3 = [gray, gray, gray]; if (al >= 90) { sum += gray; cnt++; } }
           // Подмышка всегда в тени: без этого там светится подкладка.
@@ -410,7 +421,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     }
     return { name: `${look.id}${level}`, position: new Float32Array(pos), normal: new Float32Array(nor), index: new Uint32Array(idx), extra: new Uint8Array(extra), uv: Uint16Array.from(uvs, Math.round) };
   };
-  const meshes = [make(7600, 0), make(1900, 1), make(520, 2)];
+  const meshes = [make(look.count ?? 8600, 0), make(1900, 1), make(520, 2)];
   console.log(look.id, 'рост', H.toFixed(2), 'пикс/м', lo.toFixed(0), 'островов', islands.length, 'треугольников', meshes.map((m) => m.index.length / 3).join(', '));
   return { meshes, meta: { id: look.id, joints: J.map((j) => j.map((q) => +q.toFixed(4))), height: +H.toFixed(3) }, rgb: Uint8Array.from(rgb, (q) => Math.round(255 * Math.min(1, q) ** (1 / 2.2))), alpha };
 }

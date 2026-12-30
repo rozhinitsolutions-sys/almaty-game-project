@@ -133,7 +133,7 @@ function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
   c = c.mul(is(FINISH.steps).mul(step(0.62, q.y).mul(-0.45)).mul(smoothstep(0.7, 0.3, px.y)).add(1));
   // Кассеты: швы между листами и чуть разный тон каждого.
   const panel = is(FINISH.panels), joint = max(smoothstep(float(0.02).add(px.x), 0.012, min(q.x, q.x.oneMinus())), smoothstep(float(0.03).add(px.y), 0.018, min(q.y, q.y.oneMinus()))).mul(sharp);
-  c = c.mul(panel.mul(seed.mul(0.1).sub(0.05).sub(joint.mul(0.5))).add(1));
+  c = c.mul(panel.mul(seed.mul(0.1).sub(0.05).sub(joint.mul(0.26))).add(1));
   // Газон стадиона: полосы от косилки. Экран: медленные цветные волны из светящихся точек.
   const lawn = is(FINISH.lawn), screen = is(FINISH.screen);
   c = c.mul(lawn.mul(step(0.5, fract(t.y.div(11))).mul(0.24).sub(0.12)).add(1));

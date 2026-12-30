@@ -2,6 +2,7 @@
 import { FOUNTAIN, LETTERS, LEVELS, PARK_IDS, RAILS, WHEEL } from '../src/world/parkPlan.ts';
 import { TOWER_IDS } from '../src/world/towerPlans.ts';
 import { BIG_IDS, BILLBOARDS, METRO, PLANS } from '../src/world/bigPlans.ts';
+import { SQUARE, squareAt } from '../src/world/squarePlan.ts';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { CELL, QUANT, TILE, type Rect } from '../src/world/format.ts';
@@ -26,12 +27,21 @@ export const VIEW = { x: 2618, z: 3052, r: 15 };
 /** Узнаваемые здания: для них есть свои модели, src/world/landmarks.ts. */
 const OWN = /^ЦУМ$|^Акимат города Алматы$|^Дворец Республики$|^Театр оперы и балета имени Абая$|^Казахстанско-Британский Технический Университет$|^Вознесенский Собор$|^Гостиница Казахстан$|^Алматинская Телебашня|^Канатная дорога на Кок-Тобе$|^Верхняя станция канатной дороги$|^Ледовый Каток Медеу$/;
 /** Памятники, которые в OSM нанесены безымянными домиками: монумент Независимости и Абай. */
-const OWN_TOWERS = new Set([...TOWER_IDS, ...PARK_IDS, ...BIG_IDS]);
+/** Снесённое: резиденция на проспекте Назарбаева, на её месте сквер. */
+const GONE = 71;
+const OWN_TOWERS = new Set([...TOWER_IDS, ...PARK_IDS, ...BIG_IDS, GONE]);
 const STATUES = new Set([877, 152938]);
 const isOwn = (r: Row): boolean => OWN.test(r.name ?? '') || STATUES.has(r.id ?? -1) || OWN_TOWERS.has(r.id ?? -1);
+const crossesPond = (l: Pt[]): boolean => l.some((p, i) => {
+  if (!i || Math.abs(p[0] - SQUARE.x) + Math.abs(p[1] - SQUARE.z) > 400) return false;
+  const q = l[i - 1]!; for (let k = 0; k <= 20; k++) if (Math.hypot(q[0] + ((p[0] - q[0]) * k) / 20 - SQUARE.x, q[1] + ((p[1] - q[1]) * k) / 20 - SQUARE.z) < SQUARE.b) return true;
+  return false;
+});
 export function load(name: string): Row[] {
   let rows = read<Row[]>(name);
   if (name.endsWith('building')) rows = rows.filter((r) => !(name === 'building' ? isOwn(r) : OWN.test(r.name ?? '')));
+  // Старый проезд резиденции шёл там, где теперь пруд.
+  if (name === 'segment') rows = rows.filter((r) => r.t !== 'LineString' || !crossesPond(lineOf(r)));
   for (const r of rows) r.box = boxOf(isPoly(r) ? polygonsOf(r).flatMap((p) => p[0]!) : unpackLine(r.g));
   return rows;
 }
@@ -46,13 +56,18 @@ export function ownGround(name: string): Paths {
   const rows = read<Row[]>(name).filter(isOwn), round = (x: number, z: number, r: number): Pt[] => Array.from({ length: 12 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, z + Math.sin((i / 6) * Math.PI) * r]);
   const lots = LOTS.map(([x, z, yaw, u0, u1, v0, v1]) => { const s = Math.sin(yaw), c = Math.cos(yaw); return toPath(([[u0, v0], [u1, v0], [u1, v1], [u0, v1]] as Pt[]).map(([u, v]) => [x + v * s + u * c, z + v * c - u * s] as Pt)); });
   for (const [x, z, yaw, w, d] of [...METRO.map((q) => [q.x, q.z, q.yaw, 6, 12] as const), ...BILLBOARDS.map((q) => [q[0], q[1], q[2], 1.6, 1.6] as const)]) { const c = Math.cos(yaw), k = Math.sin(yaw); lots.push(toPath(([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]] as Pt[]).map(([u, v]) => [x + v * k + u * c, z + v * c - u * k] as Pt))); }
-  return union(polysOf(rows.filter((r) => !BIG_IDS.includes(r.id as number))), Object.values(PLANS).map((p) => toPath([...p.ring])), lots, PYLONS.map(([x, z]) => toPath(round(x, z, 3.4))), [toPath(round(VIEW.x, VIEW.z, VIEW.r + 2)), toPath(round(WHEEL.x, WHEEL.z, WHEEL.r + 3)), toPath(round(FOUNTAIN.x, FOUNTAIN.z, 8)), toPath(round(LETTERS.x, LETTERS.z, 10))], rails(5));
+  return union(polysOf(rows.filter((r) => r.id !== GONE && !BIG_IDS.includes(r.id as number))), Object.values(PLANS).map((p) => toPath([...p.ring])), lots, PYLONS.map(([x, z]) => toPath(round(x, z, 3.4))), [toPath(round(VIEW.x, VIEW.z, VIEW.r + 2)), toPath(round(WHEEL.x, WHEEL.z, WHEEL.r + 3)), toPath(round(FOUNTAIN.x, FOUNTAIN.z, 8)), toPath(round(LETTERS.x, LETTERS.z, 10))], rails(5));
 }
+const patch = (t0: number, t1: number, o0: number, o1: number): Path => toPath([squareAt(t0, o0), squareAt(t1, o0), squareAt(t1, o1), squareAt(t0, o1)] as Pt[]);
+/** Газон сквера на месте резиденции. */
+export const squareLawn = (): Paths => [patch(-SQUARE.long, SQUARE.long, -SQUARE.wide, SQUARE.wide)];
+/** Пруд и дорожки сквера. */
+const squarePaving = (): Paths => { const { a, b, path, long, wide } = SQUARE, w = path / 2 + 1.2; return union([toPath(Array.from({ length: 32 }, (_, i) => squareAt(Math.cos((i / 16) * Math.PI) * (a + path + 3), Math.sin((i / 16) * Math.PI) * (b + path + 3))) as Pt[])], [patch(-long, long, -w, w)], [patch(-w, w, -wide, wide)], [patch(-36, -24, 5, 13)]); };
 /** Где не сажать деревья и не ставить машины: перед входами больших зданий, на террасах и на поле стадиона. */
 export function clearings(): Paths {
   const front = (x: number, z: number, nx: number, nz: number, half: number, deep: number): Path => toPath([[x - nz * half, z + nx * half], [x + nz * half, z - nx * half], [x + nz * half + nx * deep, z - nx * half + nz * deep], [x - nz * half + nx * deep, z + nx * half + nz * deep]]);
   return union(Object.values(PLANS).flatMap((p) => p.doors.map(([x, z, nx, nz, deep, half]) => front(x - nx, z - nz, nx, nz, half + 3, deep + 1))), grow([toPath([...PLANS.stadium.ring])], 9), [...BILLBOARDS.map((b) => [b[0], b[1], 9] as const), ...METRO.map((m) => [m.x, m.z, 7.5] as const)].map(([x, z, r]) => toPath(Array.from({ length: 12 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, z + Math.sin((i / 6) * Math.PI) * r] as Pt))),
-    [front(-2033.5, 2313.1, 0.088, 0.996, 38, 22), front(4.4, 2257, -0.083, -0.997, 32, 16), front(-2087.6, 2500, 0, -1, 13, 13), front(-1341.5, 2392, -0.085, -0.996, 13, 13)]);
+    [front(-2033.5, 2313.1, 0.088, 0.996, 38, 22), front(4.4, 2257, -0.083, -0.997, 32, 16), front(-2087.6, 2500, 0, -1, 13, 13), front(-1341.5, 2392, -0.085, -0.996, 13, 13), ...squarePaving()]);
 }
 const orient = (p: Path, positive: boolean) => (area([p]) > 0 === positive ? p : [...p].reverse());
 /** Полигоны OSM в контуры Clipper с правильным направлением дырок. */

@@ -16,7 +16,7 @@ import { draft, finish, footing, splitParts, tidy, type House } from './houses.t
 import { DETAIL } from './map-config.ts';
 import { park, wideLines } from './parking.ts';
 import { bedOf, channels, lakes } from './water.ts';
-import { CORE, lineOf, load, loadHeights, loadStreets, metres, pointOf, polysOf, WORLD, type Path2, type Street, ownGround, clearings } from './map-source.ts';
+import { CORE, lineOf, load, loadHeights, loadStreets, metres, pointOf, polysOf, WORLD, type Path2, type Street, ownGround, clearings, squareLawn } from './map-source.ts';
 
 const quiet = () => {};
 const { at: H } = loadHeights(quiet);
@@ -204,10 +204,10 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
   for (const q of pipes) if (q.tight) under.push(buffer([toPath([[q.x - 0.05, q.z], [q.x + 0.05, q.z]])], q.r + 2, true));
   const ditch = clean(opened(subtract(intersect(union(buffer(osmDitches.map(toPath), 0.38, false), ...[strips], shallow), work), union(keepOut, lake, ...under)), 0.22), 0.04).filter((p) => area([p]) > 3 || area([p]) < 0);
   const wet = union(ditch, river);
-  const grassSrc = polysOf([...landUse.filter((r) => /grass|park|garden|flowerbed|pitch|playground|orchard|cemetery/.test(r.class ?? '')), ...land.filter((r) => /Polygon/.test(r.t) && GREEN.test(r.class ?? ''))]);
+  const grassSrc = polysOf([...landUse.filter((r) => /grass|park|garden|flowerbed|pitch|playground|orchard|cemetery/.test(r.class ?? '')), ...land.filter((r) => /Polygon/.test(r.t) && GREEN.test(r.class ?? ''))]), lawns = union(grassSrc, squareLawn());
   const hard = union(roadKerb, paving, wet);
   const streetGrass = union(...mains.filter((s) => s.cls !== 'living_street').map((s) => buffer([toPath(s.line)], s.width / 2 + 2.6, false)));
-  const grass = clean(subtract(intersect(union(grassSrc, streetGrass), work), union(hard, lake)));
+  const grass = clean(subtract(intersect(union(lawns, streetGrass), work), union(hard, lake)));
   const ground = clean(subtract(subtract(work, hard), grass), 0.01);
   const layers: Paths[] = [];
   layers[SURF.road] = road; layers[SURF.paving] = paving; layers[SURF.kerb] = kerb; layers[SURF.ground] = ground; layers[SURF.grass] = grass; layers[SURF.ditch] = ditch; layers[SURF.river] = river;
@@ -279,6 +279,7 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
   scatter(polysOf(land.filter((r) => /wood|forest/.test(r.class ?? '') && /Polygon/.test(r.t))), 58, mixed, 4.6, 1);
   scatter(polysOf(land.filter((r) => /scrub|shrub/.test(r.class ?? '') && /Polygon/.test(r.t))), 90, () => TREE.apple, 3.5, 0.8);
   scatter(polysOf(landUse.filter((r) => /park|garden|orchard/.test(r.class ?? '') && !/dog|parking/.test(r.class ?? ''))), 240, mixed, 6, 1);
+  scatter(squareLawn(), 120, mixed, 6, 1);
   // Вдоль улиц без нанесённых деревьев: между арыком и дорогой, как в городе.
   for (const s of mains) {
     if (s.cls === 'living_street') continue;

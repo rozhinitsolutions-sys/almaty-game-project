@@ -312,8 +312,8 @@ export const CONFIG = {
   },
   /** Герои на выбор: тело из tools/build-people.ts, рост, м, цвета: верх, низ, обувь, волосы и оттенок кожи. */
   heroes: {
-    man: { body: 'hero', height: 1.78, top: 0x34382f, bottom: 0x2b3950, shoes: 0xcfcbc2, hair: 0x1a1411, skin: [0.95, 0.9, 0.84] },
-    woman: { body: 'heroine', height: 1.68, top: 0xd9d2c4, bottom: 0x2c3f5e, shoes: 0xdedad2, hair: 0x2a1a12, skin: [0.98, 0.93, 0.88] },
+    man: { body: 'hero', height: 1.78, top: 0x2f3a4c, bottom: 0x39424e, shoes: 0xcfcbc2, hair: 0x1a1411, skin: [0.95, 0.9, 0.84] },
+    woman: { body: 'heroine', height: 1.68, top: 0xd9d2c4, bottom: 0x3b4a60, shoes: 0xdedad2, hair: 0x2a1a12, skin: [0.98, 0.93, 0.88] },
   },
   walker: { radius: 0.27, height: 1.78, walk: 1.75, run: 5.4, jump: 4.6, knock: 2.4, reach: 1.7 },
   traffic: {
@@ -331,6 +331,8 @@ export const CONFIG = {
     patience: 7,
     /** Застряв на столько, машина убирается, когда её не видно. */
     giveUp: 40,
+    /** Через сколько секунд задетая машина встаёт в полосу вплотную к тем, кто её ждёт. */
+    share: 6,
     /** Размеры и частота. Порядок тот же, что у моделей в render/cars.ts. */
     kinds: [
       { length: 4.5, width: 1.8, height: 1.45, wheelbase: 2.68, mass: 1350, share: 22 },
@@ -623,6 +625,7 @@ export const CONFIG = {
       { id: 'farabi', title: 'Аль-Фараби, башни', at: [-384, 4172, 2.4] },
       { id: 'dostyk', title: 'Проспект Достык', at: [1184, 2699, 0.1] },
       { id: 'timiryazev', title: 'Улица Тимирязева', at: [-2251, 3943, 1.6] },
+      { id: 'museum', title: 'Центральный музей', at: [595, 2935, -3.05] },
       { id: 'esentai', title: 'Река Есентай, набережная', at: [-1700, 3200, 3.1] },
       { id: 'almatinka', title: 'Большая Алматинка, набережная', at: [-4690, 5106, 3.1] },
       { id: 'mall', title: 'Торговый центр на Розыбакиева', at: [-4020, 6640, -1.6] },
@@ -655,7 +658,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.65, 'people.bin': 1.54, 'surfaces.webp': 2.00, 'heights.webp': 1.86, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.72, 'people-mask.webp': 0.11 },
+    files: { 'index.bin': 0.95, 'city.bin': 3.61, 'net.bin': 2.22, 'far.bin': 2.28, 'land.bin': 2.98, 'cars.bin': 1.65, 'people.bin': 1.82, 'surfaces.webp': 2.00, 'heights.webp': 1.86, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.72, 'people-mask.webp': 0.11 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },

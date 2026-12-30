@@ -30,6 +30,21 @@ describe('после удара', () => {
   }, 120000);
 });
 
+describe('задетая машина между рядами', () => {
+  it('встаёт в полосу, если сосед стоит и ждёт её: иначе оба запирают улицу навсегда', async () => {
+    await initPhysics();
+    const city = await loadTestCity(true), sim = new Simulation(city, 3), traffic = sim.traffic!, at = { x: 333, z: 1115 };
+    await city.ensure(at.x, at.z, 300); Object.assign(sim.eye, at); traffic.fill(sim.eye, 0);
+    for (let i = 0; i < 120; i++) sim.step(STILL);
+    const free = (v: Vehicle) => v.on && v.mode === DRIVE && v.path < traffic.net.laneTotal && v.s > 12 && v.s < traffic.net.paths[v.path]!.len - 14, b = traffic.cars.find(free)!, c = traffic.cars.find((v) => v.on && v !== b && v.mode === DRIVE)!;
+    for (const v of traffic.cars) if (v.on && v !== b && v !== c && Math.hypot(v.x - b.x, v.z - b.z) < 30) traffic.remove(v);
+    traffic.knock(c); b.v = 0; b.lat = b.latTo = 0; const s = Math.sin(b.yaw), k = Math.cos(b.yaw), d = b.half + c.half - 1;
+    c.x = b.x + s * d + k * 1.6; c.z = b.z + k * d - s * 1.6; c.yaw = b.yaw;
+    c.loose = 1; expect(traffic.rejoin(c)).toBe(false);
+    c.loose = 20; expect(traffic.rejoin(c)).toBe(true); expect(c.path).toBe(b.path);
+  }, 60000);
+});
+
 describe('лёгкое касание', () => {
   it('чужая машина потом отъезжает плавно и не отбрасывает игрока', async () => {
     await initPhysics();

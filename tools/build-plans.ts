@@ -5,9 +5,11 @@ import { QUANT } from '../src/world/format.ts';
 import { CORE, load, loadHeights, loadStreets, pointOf, polygonsOf, read, type Row, type Street } from './map-source.ts';
 
 /** Ключ, номер в карте, сколько входов искать. */
-const LIST: [string, number, number][] = [
+/** Последним можно указать, на какую сторону смотрит главный вход. */
+const LIST: [string, number, number, Pt?][] = [
   ['mega', 99654, 4], ['forum', 131198, 3], ['park', 108214, 3], ['atakent', 108223, 3], ['samal', 301, 3], ['ritz', 159, 3], ['molly', 195047, 3], ['adk', 150701, 3], ['moskva', 188765, 3], ['bazaar', 43, 3], ['gallery', 97838, 2], ['globus', 132993, 3], ['megatau', 1325, 2], ['techno', 98011, 2], ['farabi', 151051, 3],
   ['stadium', 119988, 0], ['sport', 87, 1], ['auezov', 223, 1], ['library', 434, 1], ['school', 7, 1], ['arman', 110, 1], ['heroes', 492, 1], ['museum', 318, 1], ['pool', 62, 1], ['circus', 389, 1],
+  ['csm', 312, 1], ['tv', 23, 1], ['rector', 236, 1], ['students', 152033, 1, [0, -1]], ['arches', 96741, 0], ['reception', 354, 1], ['north', 158737, 1], ['west', 79748, 1],
 ];
 const STATIONS: Record<string, string> = { 'Жибек Жолы': 'ЖІБЕК ЖОЛЫ', Алмалы: 'АЛМАЛЫ', Абая: 'АБАЙ', Байконур: 'БАЙҚОҢЫР', 'Театр имени Мухтара Ауэзова': 'М. ӘУЕЗОВ ТЕАТРЫ', Алатау: 'АЛАТАУ', Сайран: 'САЙРАН', Москва: 'МӘСКЕУ', Сарыарка: 'САРЫАРҚА' };
 const log = (): void => {};
@@ -54,7 +56,7 @@ const pull = (x: number, z: number, nx: number, nz: number): number => {
   for (const s of streets) if (s.rank < 4) for (const p of s.line) { const dx = p[0] - x, dz = p[1] - z, d = Math.hypot(dx, dz); if (d < 160 && d > 1) best = Math.max(best, (((dx * nx + dz * nz) / d) * (4.5 - s.rank)) / (d + 25)); }
   return best;
 };
-function doors(r: readonly Pt[], want: number): string {
+function doors(r: readonly Pt[], want: number, face?: Pt): string {
   const o = area2(r) > 0 ? 1 : -1, found: { x: number; z: number; nx: number; nz: number; deep: number; half: number; w: number }[] = [];
   r.forEach((p, i) => {
     const q = r[(i + 1) % r.length]!, l = Math.hypot(q[0] - p[0], q[1] - p[1]);
@@ -64,7 +66,7 @@ function doors(r: readonly Pt[], want: number): string {
       const t = n === 1 && k ? l / 2 : 6 + ((l - 12) * k) / n, x = p[0] + dx * t, z = p[1] + dz * t, half = Math.min(9, t - 1, l - t - 1);
       let deep = 0;
       for (; deep < 14; deep++) { let ok = true; for (let u = -half - 1; u <= half + 1; u += 2) { const a = x + dx * u + nx * (deep + 1.2), b = z + dz * u + nz * (deep + 1.2); if (roads.inside(a, b) || homes.inside(a, b)) ok = false; } if (!ok) break; }
-      if (deep >= 4) found.push({ x, z, nx, nz, deep, half, w: pull(x, z, nx, nz) * (0.6 + half / 22) * (1 - Math.abs(t / l - 0.5) * 0.35) });
+      if (deep >= 4) found.push({ x, z, nx, nz, deep, half, w: (face ? Math.max(0, nx * face[0] + nz * face[1]) ** 8 : pull(x, z, nx, nz)) * (0.6 + half / 22) * (1 - Math.abs(t / l - 0.5) * 0.35) });
     }
   });
   found.sort((a, b) => b.w - a.w);
@@ -77,13 +79,13 @@ export type P2 = readonly [number, number];
 export interface Plan { ring: readonly P2[]; hole?: readonly P2[]; /** Части: высота в метрах, крыша, контур. */ parts: readonly (readonly [number, string, readonly P2[]])[]; /** Входы: x, z, наружная нормаль, свободно вперёд и вбок, м. */ doors: readonly (readonly [number, number, number, number, number, number])[] }
 `;
 const ids: number[] = [], text: string[] = [];
-for (const [key, id, want] of LIST) {
+for (const [key, id, want, face] of LIST) {
   const b = all.find((r) => r.id === id);
   if (!b) throw new Error(`нет дома ${key} ${id}`);
   ids.push(id);
-  const p = polygonsOf(b)[0]!, fine = key === 'stadium' || key === 'school' || key === 'circus' ? 0.35 : 0.8, r = simple(trim(p[0]!), fine), hole = [...p.slice(1)].sort((a, c) => Math.abs(area2(c)) - Math.abs(area2(a)))[0];
+  const p = polygonsOf(b)[0]!, fine = key === 'stadium' || key === 'school' || key === 'circus' || key === 'csm' ? 0.35 : 0.8, r = simple(trim(p[0]!), fine), hole = [...p.slice(1)].sort((a, c) => Math.abs(area2(c)) - Math.abs(area2(a)))[0];
   const list = parts.filter((q) => q.of === id).map((q) => `[${q.height ?? (q.floors ?? 1) * 3.4 + 0.6}, '${q.roof ?? ''}', ${ring(simple(trim(polygonsOf(q)[0]![0]!), 0.4))}]`);
-  const d = doors(r, want);
+  const d = doors(r, want, face);
   console.log(key, r.length, 'точек, частей', list.length, 'входы', d);
   text.push(`  ${key}: { ring: ${ring(r)}${hole && key === 'stadium' ? `, hole: ${ring(simple(hole, fine))}` : ''}, parts: [${list.join(', ')}], doors: ${d} },`);
 }

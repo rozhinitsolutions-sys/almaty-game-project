@@ -8,6 +8,7 @@
 | Что | Источник | Лицензия |
 |---|---|---|
 | Тела людей, скелет, кожа, глаза, брови, волосы и одежда | MakeHuman (Data Collection AB, Joel Palmius, Jonas Hauquier), http://www.makehumancommunity.org | CC0 1.0 |
+| Рубашка и джинсы героя, ресницы, карие глаза, формы лица | Наборы MakeHuman из пакета `ara3d-data` 1.4.0 (npm) | CC0 1.0 |
 | Часть одежды и причёсок | Наборы сообщества MakeHuman: Margaret Toigo, Elvaerwyn, culturalibre, RehmanPolanski, aethelraed, mindfront, wdg | CC0 1.0 |
 | Спорткар | Car Concept, художник Eric Chadwick, © Darmstadt Graphics Group GmbH, https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept | CC BY 4.0 |
 | Кора деревьев | Poly Haven и TextureCan, взяты из пакета ez-tree | CC0 1.0 |

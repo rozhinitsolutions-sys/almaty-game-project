@@ -7,16 +7,18 @@ import { BILLBOARDS, METRO, PLANS } from '../src/world/bigPlans';
 import type { City } from '../src/world/city';
 import { buildCivic } from '../src/world/civic';
 import { buildMalls } from '../src/world/malls';
+import { SQUARE } from '../src/world/squarePlan';
+import { buildTimiryazev } from '../src/world/timiryazev';
 import { loadTestCity } from './helpers/city';
 
 let city: City;
 beforeAll(async () => { await initPhysics(); city = await loadTestCity(false); }, 60_000);
 
 describe('торговые центры, здания проспектов, метро и щиты', () => {
-  const parts = () => { const g = (x: number, z: number) => city.heightAt(x, z); return [...buildMalls(g), ...buildCivic(g)]; };
+  const parts = () => { const g = (x: number, z: number) => city.heightAt(x, z); return [...buildMalls(g), ...buildCivic(g), ...buildTimiryazev(g)]; };
   it('сетки целые, у каждого здания есть тела', () => {
     const all = parts(), tris = all.reduce((n, p) => n + p.model.idx.length / 3, 0);
-    expect(all.length).toBeGreaterThan(65); expect(tris).toBeLessThan(200_000);
+    expect(all.length).toBeGreaterThan(65); expect(tris).toBeLessThan(260_000);
     for (const { name, model } of all) { expect(model.pos.every(Number.isFinite), name).toBe(true); expect(model.solids.length, name).toBeGreaterThan(0); for (const q of model.solids) expect(Math.min(q.hx, q.hy, q.hz), name).toBeGreaterThan(0); }
   });
   it('ни одно здание не выступает на проезжую часть', () => {
@@ -38,8 +40,13 @@ describe('торговые центры, здания проспектов, ме
     }
     expect([...bad]).toEqual([]);
   }, 60_000);
+  it('на Тимирязева: ректорат выше 65 м, у музея голубой купол выше крыши, резиденции на месте сквера нет', () => {
+    const list = buildTimiryazev((x, z) => city.heightAt(x, z)), top = (name: string) => { const p = list.find((q) => q.name === name)!.model.pos; let h = -1e9; for (let i = 1; i < p.length; i += 3) h = Math.max(h, p[i]!); return h; };
+    expect(list.length).toBe(9); expect(top('ректорат КазНУ')).toBeGreaterThan(65); expect(top('Центральный музей')).toBeGreaterThan(25);
+    for (const e of city.files.index.graph.edges) for (let i = 0; i < e.line.length; i += 2) expect(Math.hypot(e.line[i]! - SQUARE.x, e.line[i + 1]! - SQUARE.z)).toBeGreaterThan(SQUARE.b);
+  });
   it('перед входами и на поле стадиона нет деревьев', () => {
-    const { from, xz } = city.files.trees, D = city.files.index.detail, cols = D.x1 - D.x0 + 1, spots = [...Object.values(PLANS).flatMap((p) => p.doors.map((d) => [d[0] + d[2] * 3, d[1] + d[3] * 3, 4] as const)), [-1531, 2607, 60] as const], near: string[] = [];
+    const { from, xz } = city.files.trees, D = city.files.index.detail, cols = D.x1 - D.x0 + 1, spots = [...Object.values(PLANS).flatMap((p) => p.doors.map((d) => [d[0] + d[2] * 3, d[1] + d[3] * 3, 4] as const)), [-1531, 2607, 60] as const, [SQUARE.x, SQUARE.z, SQUARE.b] as const], near: string[] = [];
     for (let t = 0; t + 1 < from.length; t++) for (let i = from[t]!, x0 = (D.x0 + (t % cols)) * TILE, z0 = (D.z0 + Math.floor(t / cols)) * TILE; i < from[t + 1]!; i++) {
       const x = x0 + xz[i * 2]! / 256, z = z0 + xz[i * 2 + 1]! / 256;
       for (const [a, b, r] of spots) if (Math.hypot(x - a, z - b) < r) near.push(`${x.toFixed(0)},${z.toFixed(0)}`);

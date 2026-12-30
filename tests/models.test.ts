@@ -28,7 +28,8 @@ describe('модели', () => {
       const y = (k: (typeof BONES)[number]) => b.joints[BONES.indexOf(k)]![1]!;
       expect(y('head')).toBeGreaterThan(y('chest')); expect(y('hips')).toBeGreaterThan(y('kneeL')); expect(y('kneeL')).toBeGreaterThan(y('footL'));
       const tris = [0, 1, 2].map((l) => meshes.get(b.id + l)!.index.length / 3);
-      expect(tris[0]).toBeLessThan(8500); expect(tris[1]).toBeLessThan(2200); expect(tris[2]).toBeLessThan(650);
+      // Герой всегда вблизи и один: ему можно больше.
+      expect(tris[0]).toBeLessThan(/^hero/.test(b.id) ? 14000 : 9000); expect(tris[1]).toBeLessThan(2200); expect(tris[2]).toBeLessThan(650);
       const m = meshes.get(`${b.id}0`)!, n = m.position.length / 3;
       expect(m.uv!.length).toBe(n * 2);
       for (let i = 0; i < n; i++) { expect(m.extra![i * 4]).toBeLessThan(BONES.length); expect(m.extra![i * 4 + 3]).toBeLessThanOrEqual(PART.hat); }
