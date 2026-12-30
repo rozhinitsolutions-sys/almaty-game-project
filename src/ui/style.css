@@ -389,8 +389,8 @@ body.touch #talk kbd { display: none; }
 @media (max-height: 760px) { #start-lead { display: none; } }
 @media (max-height: 640px) { #start-body { max-height: calc(100vh - 56px); overflow: auto; padding: 0 4px 4px; margin-left: -4px; } }
 body.online #hints .net { display: revert; }
-#talk[data-kind="race"] button:not(.course), #talk:not([data-kind="race"]) .course { display: none; }
-#talk .cup { border-top: 1px solid #ffffff2b; border-radius: 0 0 8px 8px; color: var(--sun); }
+#talk[data-kind="race"] button:not(.course), #talk[data-kind="ride"] button:not(.fare), #talk:not([data-kind="race"]) .course, #talk:not([data-kind="ride"]) .fare { display: none; }
+#talk .cup { border-top: 1px solid #ffffff2b; border-radius: 0; color: var(--sun); }
 #talk .course { min-height: 50px; }
 #talk small { display: block; font-size: 14px; opacity: .75; }
 #online-race { margin-top: 10px; }

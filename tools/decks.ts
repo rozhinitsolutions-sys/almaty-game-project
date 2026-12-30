@@ -26,6 +26,10 @@ const EXTRA = new Set(['56641', '27157', '73013', '71194', '44123',
   '37925', '46041', '68330', '71438', // Бокейхана
   '17768', '64138', '11182', '24823', // Толе би, спуск с востока
 ]);
+/** Съезды вплотную к насыпи и проезды, которые к ним подходят: их высоту задаёт соседняя эстакада. */
+const BESIDE = new Set(['8394', '8400', '13974', '13977', '60973', '60669', '76585']) /* Тимирязева */;
+/** За сколько метров такой съезд спускается на землю. */
+const DOWN = 60;
 export const inZone = (x: number, z: number): boolean => ZONES.some((q) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1);
 /** Низ: полотно на столько ниже улицы над ним. Верх: на столько выше улицы под ним. Вместе с плитой перекрытия. */
 const DEEP = 5.6, HIGH = 5.7, STEP = 4;
@@ -34,7 +38,7 @@ const LONG: Readonly<Record<string, number>> = { '24772': 110, '66892': 110 };
 /** Длина въезда: дальше этого места от перекрытия дорога лежит на земле, м. */
 const RAMP = 140;
 
-interface Station { x: number; z: number; g: number; y: number; lo: number; hi: number; pin: boolean; links: [number, number][] }
+interface Station { x: number; z: number; g: number; y: number; lo: number; hi: number; pin: boolean; fix?: number; links: [number, number][] }
 /** Делит улицы на обычные куски и куски с полотном на своей высоте. */
 export function raise(streets: Street[], H: (x: number, z: number) => number, log: (...a: unknown[]) => void): DeckData[] {
   const near = new Near<Street>();
@@ -58,7 +62,7 @@ export function raise(streets: Street[], H: (x: number, z: number) => number, lo
     }
   }
   const set = new Set<Street>(needs.map((n) => n.s));
-  for (const s of streets) if (EXTRA.has(s.id)) set.add(s);
+  for (const s of streets) if (EXTRA.has(s.id) || BESIDE.has(s.id)) set.add(s);
   // ── Высоты: гладкая линия, которая в нужных местах уходит на этаж ниже или выше, а в концах ложится на землю ──
   const S: Station[] = [], nodes = new Map<string, number>(), rows = new Map<Street, { ids: number[]; ds: number[] }>();
   const outside = new Set<string>();
@@ -94,8 +98,25 @@ export function raise(streets: Street[], H: (x: number, z: number) => number, lo
   const far = S.map((q, i) => (q.lo > -Infinity ? -50 : q.hi < Infinity ? 0 : Infinity) - (extra.get(i) ?? 0)), queue = far.flatMap((d, i) => (d <= 0 ? [i] : [])), beside: number[][] = S.map(() => []);
   for (const { ids } of rows.values()) for (let i = 1; i < ids.length; i++) { beside[ids[i]!]!.push(ids[i - 1]!); beside[ids[i - 1]!]!.push(ids[i]!); }
   for (let i = 0; i < queue.length; i++) for (const k of beside[queue[i]!]!) { const d = far[queue[i]!]! + Math.hypot(S[k]!.x - S[queue[i]!]!.x, S[k]!.z - S[queue[i]!]!.z); if (d < far[k]! - 1e-6) { far[k] = d; queue.push(k); } }
+  const hard = new Set<number>();
+  for (const [id, i] of nodes) if (outside.has(id)) hard.add(i);
   S.forEach((q, i) => { if (far[i]! > RAMP) q.pin = true; });
   solve(S);
+  // Съезд, который идёт вплотную к насыпи, поднимается вместе с ней: иначе он упирается в её стенку.
+  const joined: number[] = [], away = new Float64Array(S.length).fill(Infinity);
+  for (const [s, { ids }] of rows) if (BESIDE.has(s.id)) for (const i of ids) {
+    const q = S[i]!;
+    let best = Infinity;
+    for (const [o, r] of rows) if (o.rank < 3 && !BESIDE.has(o.id)) for (let k = 1; k < r.ids.length; k++) {
+      const a = S[r.ids[k - 1]!]!, b = S[r.ids[k]!]!, ex = b.x - a.x, ez = b.z - a.z, t = Math.min(1, Math.max(0, ((q.x - a.x) * ex + (q.z - a.z) * ez) / (ex * ex + ez * ez || 1)));
+      const off = Math.hypot(a.x + ex * t - q.x, a.z + ez * t - q.z);
+      if (off < best && off < (o.width + s.width) / 2 + 0.6) { best = off; q.pin = true; q.fix = Math.max(q.g, a.y + (b.y - a.y) * t); away[i] = 0; joined.push(i); }
+    }
+  }
+  // Дальше от насыпи съезд плавно спускается на землю.
+  for (let i = 0; i < joined.length; i++) for (const k of beside[joined[i]!]!) { const d = away[joined[i]!]! + Math.hypot(S[k]!.x - S[joined[i]!]!.x, S[k]!.z - S[joined[i]!]!.z); if (d < away[k]! - 1e-6) { away[k] = d; joined.push(k); } }
+  for (const [s, { ids }] of rows) if (BESIDE.has(s.id)) for (const i of ids) if (S[i]!.fix === undefined) S[i]!.pin = hard.has(i) || away[i]! > DOWN;
+  if (joined.length) solve(S);
   // ── Куски с полотном ──
   const decks: DeckData[] = [];
   for (const [s, { ids, ds }] of rows) {
@@ -162,7 +183,7 @@ function solve(S: Station[]): void {
       A[k * n + k]! += SOFT; f[k]! += SOFT * S[i]!.g;
       for (const [a, b] of S[i]!.links) { const e: [number, number][] = [[at.get(a)!, 1], [k, -2], [at.get(b)!, 1]]; for (const [p, u] of e) for (const [q, v] of e) A[p * n + q]! += u * v; }
     });
-    const bound = (k: number): number => { const q = S[list[k]!]!; return held[k] === 1 ? q.hi : held[k] === -1 ? q.lo : q.g; };
+    const bound = (k: number): number => { const q = S[list[k]!]!; return held[k] === 1 ? q.hi : held[k] === -1 ? q.lo : q.fix ?? q.g; };
     list.forEach((i, k) => { if (S[i]!.pin) held[k] = 2; });
     for (let round = 0; round < 80; round++) {
       const M = A.slice(), y = f.slice();
@@ -176,7 +197,7 @@ function solve(S: Station[]): void {
         if (held[k] === 0) { if (y[k]! > q.hi + 1e-4) { held[k] = 1; changed++; } else if (y[k]! < q.lo - 1e-4) { held[k] = -1; changed++; } }
         else if (held[k] !== 2) { let r = -f[k]!; for (let i = 0; i < n; i++) r += A[k * n + i]! * y[i]!; if (held[k]! * r > 1e-9) { held[k] = 0; changed++; } }
       }
-      for (let k = 0; k < n; k++) { const q = S[list[k]!]!; q.y = Math.min(q.hi, Math.max(q.lo, y[k]!)); if (q.pin) q.y = q.g; }
+      for (let k = 0; k < n; k++) { const q = S[list[k]!]!; q.y = Math.min(q.hi, Math.max(q.lo, y[k]!)); if (q.pin) q.y = q.fix ?? q.g; }
       if (!changed) break;
     }
   }

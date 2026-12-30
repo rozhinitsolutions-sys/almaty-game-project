@@ -23,6 +23,7 @@ import { Police } from './police';
 import { Tour } from './tour';
 import { Airlift } from './airlift';
 import { Race } from './race';
+import { Hail } from './hail';
 import { Rally } from './rally';
 import type { Season } from './season';
 import { Weather } from './weather';
@@ -56,6 +57,8 @@ export class Simulation {
   readonly race: Race | null = null;
   /** Гонка с друзьями по улицам. */
   readonly rally: Rally | null = null;
+  /** Такси для друзей. */
+  readonly hail: Hail | null = null;
   /** Машины, краска и лицензия игрока. */
   readonly career: Career | null = null;
   /** Штрафы и патруль. */
@@ -154,6 +157,7 @@ export class Simulation {
       this.career = new Career(purse, this.car); this.stunts = new Stunts(this.car, purse);
       this.rally = new Rally(this.friends, places.router, this.car, (x, z, yaw) => model.roadAt(x, z, yaw));
       this.guide = new Guide(places.router, this.car, this.race?.start ?? start);
+      this.hail = new Hail(this.friends, places.router, this.guide, purse);
       this.police = new Police(model, this.physics, places.router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, purse, seed);
       this.theft = new Theft(this.physics, this.car, this.traffic, this.parkedCars!, this.people, this.career, this.police);
       if (this.plane) this.tour = new Tour(model.files.land!.info.airfield.start);
@@ -256,6 +260,7 @@ export class Simulation {
     if (street) { bodies?.after(dt); this.parkedCars?.after(); }
     this.race?.step(this.inCar && this.leaving <= 0, !this.taxi || ((this.taxi.phase === 'free' || this.taxi.phase === 'done') && !(this.police?.chasing ?? false)));
     this.rally?.step(this.inCar && this.leaving <= 0);
+    this.fares();
     this.taxi?.step(this.inCar && this.leaving <= 0 && !this.busy, this.clock.night, p.x, p.z);
     this.errands();
     this.propPrev.set(this.propCurr);
@@ -285,12 +290,22 @@ export class Simulation {
   }
   /** Без штрафов: так выбрано в меню. */
   lawless = false;
-  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || this.atShop() || (this.taxi?.phase === 'free' && ((this.police?.chasing ?? false) || this.guide?.goal != null)); }
+  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || (this.hail?.driving ?? false) || this.atShop() || (this.taxi?.phase === 'free' && ((this.police?.chasing ?? false) || this.guide?.goal != null)); }
   private patrol(p: { x: number; z: number }): void {
     const { police, car, walker, race, model } = this;
     if (!police) return;
     const aloft = this.craft !== null || this.mode === 'fall' || this.mode === 'cabin' || this.mode === 'ride';
     police.step(this.inCar && !this.lawless && !(race?.on ?? false) && !(this.rally?.on ?? false) && (model as City).inside(p.x, p.z), p.x, p.z, this.inCar ? car.speed : Math.hypot(walker.vel.x, walker.vel.z), aloft, this.eye);
+  }
+  /** Друг зовёт машину или везём друга мы. */
+  private fares(): void {
+    const { hail, taxi, host } = this;
+    if (!hail || !taxi) return;
+    hail.night = this.clock.night; hail.rain = this.weather.rain;
+    const { money } = taxi.purse;
+    hail.step(this.mode === 'ride' ? host!.state.j : 0, host?.car.speed ?? 0, this.player, this.car.pos, this.inCar);
+    if (hail.earned || hail.tips) { taxi.day.money += hail.earned + hail.tips; taxi.day.tips += hail.tips; if (hail.earned) taxi.day.trips++; hail.earned = hail.tips = 0; taxi.version++; }
+    if (taxi.purse.money !== money) taxi.saved++;
   }
   private errands(): void {
     const { career, guide, taxi, tour, plane, race } = this;
@@ -738,6 +753,7 @@ export class Simulation {
     const { car, walker } = this;
     this.leaving = 0; this.cable?.cancel(); this.fair?.cancel(); this.race?.stop(); this.guide?.stop(); this.police?.reset(); this.tour?.stop(); this.airlift?.stop();
     if (this.rally && !this.rally.moving) this.rally.stop();
+    this.hail?.stop();
     if (this.onFoot) walker.leave();
     this.mode = 'car'; this.host = null;
     this.parkPlane(); this.parkHeli(); this.theft?.reset(); this.stunts?.reset();
