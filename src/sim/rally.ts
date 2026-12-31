@@ -276,6 +276,8 @@ export class Rally {
     const w = this.wire!;
     w.phase = phase; w.time = this.finish;
     this.phase = 'done'; this.chime = 'end'; this.settle = this.alone ? STEP : R.settle; this.paid = false; this.rival = null;
+    // Одному ждать некого: медаль сразу.
+    if (this.alone) this.watch();
   }
   /** Итог сразу не точен: чужой финиш мог ещё идти по сети. */
   private watch(): void {
@@ -286,6 +288,8 @@ export class Rally {
       this.prize = this.finish ? this.score() : 0; this.paid = this.prize === 0;
       return;
     }
+    // Время в гонке с друзьями тоже рекорд, а медали дают только за заезд в одиночку.
+    if (this.finish) { const was = this.records[this.course]; if (!was || this.finish < was.time) this.records[this.course] = { time: this.finish, medal: was?.medal ?? 3 }; }
     const place = this.finish ? this.place : 9;
     this.prize = this.field > 1 && (place === 1 || place < this.field) ? (R.prize[place - 1] ?? 0) : 0;
     this.paid = this.prize === 0;

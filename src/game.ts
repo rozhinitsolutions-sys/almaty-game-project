@@ -31,6 +31,7 @@ import { loadSettings, saveSettings } from './ui/settings';
 import { TaxiHud } from './ui/taxiHud';
 import { loadCity, loadRegion } from './world/loader';
 import { FOLDERS } from './world/folders';
+import { Records } from './ui/records';
 import { TasksUi } from './ui/tasks';
 import { progress } from './world/progress';
 import { createTestground } from './world/testground';
@@ -128,6 +129,9 @@ export class Game {
       close: () => { this.paused = false; if (this.intro || this.probe) return; this.audio.paused = false; this.audio.unlock(); this.input.grab(); },
     });
     this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course), (f) => { this.hud.toggleMenu(); void this.boardFriend(f); }, (place) => this.callCab(place));
+    // Сценарии проверки и вкладки, изображающие друзей, ничего не запоминают.
+    const query = new URLSearchParams(location.search), keep = (!query.has('test') || query.has('save')) && query.get('online') !== 'tabs';
+    this.records = new Records(sim, this.settings, keep); this.online.records = this.records;
     new TasksUi(sim, (course) => this.solo(course));
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
     if (sim.career && sim.taxi) this.shop = new ShopUi(sim.career, sim.taxi.purse, () => { sim.taxi!.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
@@ -152,6 +156,7 @@ export class Game {
   }
 
   private readonly online: Online;
+  private readonly records: Records;
   /** Почему сейчас нельзя уехать отсюда. Пусто — можно. */
   private tied(): string {
     const { taxi, race, police, theft, rally, hail } = this.sim;
@@ -589,7 +594,7 @@ export class Game {
     if (rally.phase === 'done' && !this.closed.has(rally.version)) {
       if (rally.alone) {
         const { finish, medal, before, record } = rally, next = medal > 0 && finish ? `\n${MEDALS[medal - 1]}: быстрее ${lap(rally.par(medal - 1))}` : '';
-        return say('rally', finish ? `${MEDALS[medal]}: ${lap(finish)}` : 'Не доехали', `${rally.title}${record && before ? `\nНовый рекорд, быстрее на ${(before - finish).toFixed(1).replace('.', ',')} с` : before ? `\nВаш рекорд ${lap(before)}` : ''}${next}`, rally.prize ? `+${tenge(rally.prize)}` : '', 'Ещё раз', '', 'Закрыть');
+        return say('rally', finish ? `${MEDALS[medal]}: ${lap(finish)}` : 'Не доехали', `${rally.title}${record && before ? `\nНовый рекорд, быстрее на ${(before - finish).toFixed(1).replace('.', ',')} с` : before ? `\nВаш рекорд ${lap(before)}` : ''}${this.records.verdict(rally.course, rally.version)}${next}`, rally.prize ? `+${tenge(rally.prize)}` : '', 'Ещё раз', '', 'Закрыть');
       }
       const rows = rally.table(), place = rally.finish ? rows.findIndex((r) => r.me) + 1 : 0;
       const text = rows.map((r, i) => `${i + 1}. ${r.me ? 'Вы' : r.name || `Игрок ${r.slot + 1}`}: ${r.time ? lap(r.time) : r.out ? 'не доехал' : `ещё едет, ${(r.done / 1000).toFixed(1).replace('.', ',')} км`}`).join('\n');
@@ -660,7 +665,7 @@ export class Game {
     }
     if (rally && (rally.phase === 'count' || rally.phase === 'run')) {
       if (rally.phase === 'count') panels.clock(Number.isFinite(rally.count) ? String(Math.ceil(rally.count)) : '…', '', false, 'Приготовьтесь', 0);
-      else if (rally.alone) { const k = rally.time <= rally.par(0) ? 0 : rally.time <= rally.par(1) ? 1 : rally.time <= rally.par(2) ? 2 : 3; panels.clock(lap(rally.time, 1), k < 3 ? `${MEDALS[k]} до ${lap(rally.par(k))}` : 'без медали', k > 0, `ещё ${(Math.max(0, rally.length - rally.done) / 1000).toFixed(1).replace('.', ',')} км`, rally.done / rally.length); }
+      else if (rally.alone) { const goal = this.records.target(rally.course, rally.version), k = rally.time <= rally.par(0) ? 0 : rally.time <= rally.par(1) ? 1 : rally.time <= rally.par(2) ? 2 : 3; panels.clock(lap(rally.time, 1), k < 3 ? `${MEDALS[k]} до ${lap(rally.par(k))}` : 'без медали', k > 0, `ещё ${(Math.max(0, rally.length - rally.done) / 1000).toFixed(1).replace('.', ',')} км${goal ? `, ${goal}` : ''}`, rally.done / rally.length); }
       else { const { rival, gap } = rally, m = Math.abs(gap); panels.clock(lap(rally.time, 1), `${rally.place} из ${rally.field}`, rally.place > 1, rival ? (gap > 1e4 ? `${nameOf(rival)} уже на финише` : `${nameOf(rival)} ${gap > 0 ? 'впереди' : 'позади'}, ${Math.round(m / 5) * 5} м`) : '', rally.done / rally.length); }
     } else if (race) {
       if (race.phase === 'count') panels.clock(String(Math.ceil(race.count)), '', false, 'Приготовьтесь', 0);
@@ -784,7 +789,7 @@ export class Game {
     this.savedVersion = taxi.saved; this.saveTimer = 0;
     const s = snapshot(this.sim);
     if (s) writeSave(s);
-    writeQuests(this.sim); this.sim.quests?.begin(today());
+    writeQuests(this.sim); this.records.tick(); this.sim.quests?.begin(today());
   }
 
   /** Улица, край карты, колесо в арыке. */

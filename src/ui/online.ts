@@ -4,6 +4,7 @@ import { tagUp } from '../render/friendsView';
 import { BACK, BRAKE, CAR, DARK, FALL, FOOT, type Friend, type FriendState, HAND, HELI, HIGH, HORN, packState, PLANE } from '../sim/friends';
 import type { Simulation } from '../sim/simulation';
 import type { Settings } from './settings';
+import { type Records, trackName } from './records';
 import { openWire, type Wire } from './wire';
 
 const O = CONFIG.online, $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -25,6 +26,11 @@ export class Online {
   private sentAt = 0;
   private sent = '';
   private listAt = 0;
+  /** Таблица рекордов: слушаем раз в секунду, рассказываем, когда она изменилась. */
+  records: Records | null = null;
+  private boardAt = 0;
+  private told = -1;
+  private readonly learn = (raw: unknown): void => { this.records!.board.hear(raw, Date.now() / 1000); };
   private readonly tags: { root: HTMLElement; name: HTMLElement; text: HTMLElement; shown: string; said: number; until: number }[] = [];
   private readonly at = { x: 0, y: 0 };
   private readonly heard = new Set<string>();
@@ -116,9 +122,17 @@ export class Online {
     weather.shared = lead ? lead.rain : null;
     if (lead && clock.mode === 'flow') { const gap = Math.abs(clock.hours - lead.hours); if (Math.min(gap, 24 - gap) > 0.08) clock.hours = lead.hours; }
     if (playing) this.label(now);
+    if (playing && this.records && now - this.boardAt > 1000) { this.boardAt = now; this.swap(this.records); }
     if (now - this.listAt > 500) { this.listAt = now; this.list(playing); }
   }
 
+  private swap(records: Records): void {
+    const { board } = records, wire = this.wire!;
+    wire.boards(this.learn); records.tick();
+    if (board.version !== this.told) { this.told = board.version; wire.tell(board.tell()); }
+    const n = board.news.shift();
+    if (n) this.say(`${n.name} быстрее вас: ${trackName(n.track)}, ${lap(n.time)}`, 5000);
+  }
   private tell(now: number): void {
     const { sim, mine: s, view, settings } = this, { car, walker, theft, career, craft, chute } = sim, { pose, body } = s;
     s.name = settings.name; s.woman = settings.hero === 'woman'; s.wear = settings.wear[settings.hero];
