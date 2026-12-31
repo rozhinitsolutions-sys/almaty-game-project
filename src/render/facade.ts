@@ -72,6 +72,10 @@ export function facadeMaterial(S: Surfaces, noise: THREE.Texture): THREE.MeshSta
   const steel = door.mul(plane).mul(hole), leaf = mix(vec3(0.075, 0.055, 0.045), vec3(0.11, 0.12, 0.125), step(0.5, s2)).mul(line(abs(rel.x).sub(0.31), 0.012, px.x).mul(0.5).oneMinus());
   const glass = plane.mul(hole).mul(frame.oneMinus()).mul(door.oneMinus()).toVar();
 
+  // Тень откоса: луч к солнцу от рамы упирается в край проёма.
+  const sunN = dot(U.keyDir as unknown as V3, n0), slant = vec2(dot(U.keyDir as unknown as V3, tan), U.keyDir.y).div(sunN.max(0.12)), cut = abs(rel.add(slant.mul(deep))).sub(half);
+  const recess = smoothstep(-0.02, 0.03, max(cut.x, cut.y)).mul(step(0.02, sunN)).mul(near).mul(plane).mul(hole).mul(0.62);
+
   // Комната за стеклом: луч доходит до стены, пола или потолка.
   const room = vec3(cellW, floorH.sub(0.2), mix(float(4.2), float(7), shop)), dir = ray.add(vec3(1e-4, 1e-4, 0));
   const tx = step(0, dir.x).mul(room.x).sub(o.x.clamp(0.02, cellW.sub(0.02))).div(dir.x), ty = step(0, dir.y).mul(room.y).sub(o.y.clamp(0.02, room.y.sub(0.02))).div(dir.y), tz = room.z.div(dir.z), t = min(min(tx, ty), tz);
@@ -97,13 +101,18 @@ export function facadeMaterial(S: Surfaces, noise: THREE.Texture): THREE.MeshSta
   const clothC = mix(mix(vec3(0.6, 0.58, 0.53), vec3(0.42, 0.33, 0.22), step(0.5, r3)), vec3(0.3, 0.11, 0.09), step(0.94, r3)).mul(folds);
 
   // Отражение: небо, а ниже крыш соседей их тёмные стены.
-  const pane = normalize(n0.add(tan.mul(r1.sub(0.5).mul(0.035))).add(UP.mul(r2.sub(0.5).mul(0.03)))), R = reflect(V, pane), flatR = R.xz.length().max(0.05);
-  const wob = texture(noise, vec2(dot(R, tan).mul(0.9).add(p.x.mul(0.009)), R.y.mul(1.1).add(p.y.mul(0.012)))).r;
-  const hid = smoothstep(-0.2, 0.2, neighbours(n0).sub(up).div(26).add(wob.sub(0.5).mul(0.5)).sub(R.y.div(flatR)));
-  const street = U.key.mul(0.2).add(U.sky.mul(0.5)).mul(mix(vec3(0.2, 0.185, 0.165), vec3(0.42, 0.38, 0.33), smoothstep(0.3, 0.72, wob)));
+  const pane = normalize(n0.add(tan.mul(r1.sub(0.5).mul(0.035))).add(UP.mul(r2.sub(0.5).mul(0.03)))), R = reflect(V, pane);
+  // Дома напротив: луч доходит до воображаемой стены через улицу, на ней этажи, окна и кроны внизу.
+  const Rn = dot(R, n0).max(0.07), across = s3.mul(9).add(17).div(Rn), hx = p.x.add(dot(R, tan).mul(across)), hy = up.add(R.y.mul(across)), hw = fwidth(hx).add(fwidth(hy)).toVar();
+  const lot = hx.div(34).add(s1.mul(50)), who = hash(floor(lot).add(seed).add(300)), sharp = smoothstep(1.5, 0.35, hw), hc = vec2(hx.div(3.2), hy.div(3.05)), hf = abs(fract(hc).sub(0.5));
+  const pane2 = step(hf.x, 0.24).mul(step(hf.y, 0.27)).mul(sharp).add(sharp.oneMinus().mul(0.26)), lit2 = step(hash(floor(hc.x).add(floor(hc.y).mul(61)).add(400)), litShare).mul(pane2).mul(U.night);
+  const wob = texture(noise, vec2(hx.div(19), hy.div(17))).level(float(1)).r as unknown as F, tall2 = neighbours(n0).mul(who.mul(0.35).add(0.75));
+  const soft2 = hw.max(0.12), crown = smoothstep(0.45, -0.45, hy.sub(wob.mul(13).sub(1.2)).div(soft2.add(0.5))).mul(0.85), hid = max(smoothstep(soft2.negate(), soft2, tall2.sub(hy)), crown);
+  const far2 = mix(mix(vec3(0.4, 0.35, 0.27), vec3(0.34, 0.33, 0.32), step(0.45, who)), vec3(0.33, 0.21, 0.15), step(0.8, who)).mul(mix(float(1), float(0.34), pane2));
+  const street = U.key.mul(0.2).add(U.sky.mul(0.5)).mul(mix(far2, vec3(0.15, 0.19, 0.09).mul(wob.mul(1.2).add(0.4)), crown)).add(vec3(1, 0.7, 0.4).mul(lit2.mul(crown.oneMinus()).mul(0.35)));
   const mirror = mix(horizon(R, max(R.y, 0.0005).asin()), street, max(hid, smoothstep(0.02, -0.06, R.y)));
   const Fr = fresnel(pane, V.negate(), 0.15).add(F_(FACADE.glass).mul(0.17)).clamp(0, 1), tone = mix(vec3(1), vec3(0.62, 0.78, 0.84), F_(FACADE.glass));
-  const inLight = U.sky.mul(exp(hit.z.mul(-0.5)).mul(0.16)).add(lampC.mul(lit).mul(fall).mul(1.35));
+  const inLight = U.sky.mul(exp(hit.z.mul(mix(float(-0.5), float(-0.22), shop))).mul(mix(float(0.16), float(0.34), shop))).add(lampC.mul(lit).mul(fall).mul(1.35));
   const seen = mix(inC.mul(inLight), clothC.mul(lampC).mul(lit).mul(0.42), cloth);
   const glassGlow = mix(seen.mul(0.82), mirror.mul(tone), Fr).mul(glass);
 
@@ -131,6 +140,14 @@ export function facadeMaterial(S: Surfaces, noise: THREE.Texture): THREE.MeshSta
   const belt = old.mul(clamp(float(0.13).sub(abs(up.sub(floorH))).div(px.y).add(0.5), 0, 1)).mul(step(1.5, floors)), beltShade = old.mul(smoothstep(0.24, 0, floorH.sub(0.13).sub(up))).mul(step(up, floorH.sub(0.13)));
   const ring = max(hole0.x, hole0.y), casing = old.mul(clamp(float(0.15).sub(ring).div(max(px.x, px.y)).add(0.5), 0, 1)).mul(hole.oneMinus()).mul(has).mul(near), casingEdge = old.mul(line(ring.sub(0.165), 0.018, max(px.x, px.y))).mul(has).mul(near);
   c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))).mul(1.1).add(0.1), belt.max(casing).mul(0.45));
+  // Отлив под окном и тень от него: длиннее, когда солнце высоко.
+  const lip = has.mul(near).mul(shop.max(door).max(F_(FACADE.glass)).oneMinus()).mul(step(abs(q.x.sub(mid.x)), half.x.add(0.07))), below2 = sill.sub(q.y);
+  const ledge = lip.mul(clamp(float(0.045).sub(below2).div(px.y).add(0.5), 0, 1)).mul(step(0, below2)), cast = clamp(U.keyDir.y.div(sunN.max(0.2)).mul(0.09), 0.05, 0.34);
+  const ledgeShade = lip.mul(step(0.045, below2)).mul(smoothstep(cast.add(0.09), cast.mul(0.6).add(0.03), below2)).mul(0.42);
+  // Цоколь из плит: на склоне он высокий и без швов выглядел голым.
+  const slab = plinth.mul(near), slabY = up.sub(0.62).div(0.52), slabX = p.x.div(1.15).add(floor(slabY).mul(0.5)), slabs = max(line(fract(slabY).sub(0.5).abs().sub(0.5).mul(0.52), 0.012, px.y), line(fract(slabX).sub(0.5).abs().sub(0.5).mul(1.15), 0.012, px.x)).mul(slab);
+  c = c.mul(mix(float(1), hash(floor(slabX).add(floor(slabY).mul(131)).add(seed)).mul(0.26).add(0.87), slab)).mul(slabs.mul(0.5).oneMinus());
+  c = mix(c, vec3(0.5, 0.5, 0.49), ledge.mul(0.8)).mul(ledgeShade.oneMinus());
   // Потёки: под окнами, от парапета, брызги от земли.
   const drip = smoothstep(0.38, 0.72, n2), underSill = has.mul(near).mul(smoothstep(half.x.add(0.16), half.x.sub(0.05), abs(q.x.sub(mid.x)))).mul(step(q.y, sill)).mul(smoothstep(-0.2, 1, q.y.div(sill.max(0.2))));
   const topD = floors.mul(floorH).add(0.5).sub(up), fromTop = smoothstep(2.8, 0, topD).mul(wall), splash = smoothstep(1.1, 0, up).mul(wall).mul(n3.mul(0.7).add(0.25));
@@ -156,7 +173,7 @@ export function facadeMaterial(S: Surfaces, noise: THREE.Texture): THREE.MeshSta
 
   const reveal = vec3(0.5, 0.49, 0.46).mul(tex).div(0.42).mul(mix(mix(float(0.42), float(1), step(rel.y, 0)), float(0.72), sideways));
   let col: V3 = mix(c, mix(paint.mul(0.9), reveal, 0.6), jamb);
-  col = mix(col, frameC.mul(0.95), frame); col = mix(col, leaf, steel); col = mix(col, clothC.mul(cloth).mul(0.5).add(0.006), glass);
+  col = mix(col, frameC.mul(0.95), frame); col = mix(col, leaf, steel); col = mix(col, clothC.mul(cloth).mul(0.5).add(0.006), glass); col = col.mul(recess.oneMinus());
   col = mix(col, railC, rail).mul(shadeB.oneMinus());
   col = snowed(col, snowOn(noise, n0.y, deck.add(slope).mul(0.94)));
   mat.colorNode = col;
@@ -165,7 +182,9 @@ export function facadeMaterial(S: Surfaces, noise: THREE.Texture): THREE.MeshSta
   mat.normalNode = transformNormalToView(normalize(mix(mix(ribs, jambN, jamb.mul(near)), pane, clear.max(frame))));
   mat.roughnessNode = mix(mix(mix(float(0.92), float(0.62), slope.mul(sheet).max(step(abs(coat.sub(L.stone)), 0.5))), float(0.4), frame.max(steel)), float(0.06), clear).sub(puddle.mul(1.4));
   const open = openSky(mix(size.z, up, wall), n0.mul(wall)), hidden = clear.mul(cloth.mul(0.55).oneMinus());
-  mat.aoNode = open.mul(mix(k.w, 1, 0.5)).mul(hidden.oneMinus()).mul(jamb.mul(0.45).oneMinus()).mul(balcony.mul(near).mul(smoothstep(floorH.sub(1.2), floorH, q.y)).mul(0.4).oneMinus());
+  // У земли и под карнизом неба видно меньше.
+  const nook = smoothstep(1.6, 0, up).mul(0.3).max(smoothstep(1.1, 0.1, topD).mul(0.3)).mul(wall);
+  mat.aoNode = open.mul(nook.oneMinus()).mul(mix(k.w, 1, 0.5)).mul(hidden.oneMinus()).mul(jamb.mul(0.45).oneMinus()).mul(balcony.mul(near).mul(smoothstep(floorH.sub(1.2), floorH, q.y)).mul(0.4).oneMinus());
   const low = smoothstep(13, 2.5, up).mul(wall).mul(0.46).add(0.04);
   mat.emissiveNode = glassGlow.mul(rail.oneMinus()).add(mirror.mul(0.32).mul(glazed).mul(glass.oneMinus())).add(bounce(col, open).mul(clear.mul(0.6).oneMinus())).add(lampLight(col, low)).add(cityGlow(col, clear.oneMinus().mul(open)))
     .add(mirror.mul(damp).mul(Fr.mul(0.3)).mul(max(glass, frame).oneMinus())).add(wetShine(noise, vec3(0, 1, 0) as unknown as V3, U.wet, pool).mul(deck));

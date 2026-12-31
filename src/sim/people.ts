@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { stepOf } from '../world/gait';
 import { clamp, makeRandom, wrapAngle } from '../world/math';
 import type { Net } from '../world/net';
 import type { Crowd, Obstacle, Traffic, Viewer } from './traffic';
@@ -148,7 +149,7 @@ export class People implements Crowd {
       p.x += (dx / d) * step; p.z += (dz / d) * step;
       p.yaw += wrapAngle(Math.atan2(dx, dz) - p.yaw) * Math.min(1, dt * 7);
     }
-    p.gait += (p.v * dt * Math.PI) / (0.62 + p.v * 0.12);
+    p.gait += (p.v * dt * Math.PI) / stepOf(p.v);
     if (!info.cross && !nextInfo.cross && this.rnd() < dt * 0.004) { p.state = STAND; p.t = 5 + this.rnd() * 18; }
   }
 

@@ -1,12 +1,12 @@
 import { BONES, PARENT } from '../world/bones';
 import { clamp, lerp } from '../world/math';
 
-/** Градусы по циклу шага, начиная с касания пяткой: бедро, колено, стопа. По данным анализа походки. */
-const WALK_HIP = [28, 26, 21, 14, 7, 0, -6, -10, -12, -10, -4, 5, 15, 24, 30, 33, 33, 31, 29, 28];
-const WALK_KNEE = [5, 14, 18, 16, 12, 8, 6, 6, 10, 20, 36, 52, 62, 60, 48, 30, 14, 4, 1, 3];
+/** Градусы по циклу шага, начиная с касания пяткой: бедро, колено, стопа. По данным анализа походки, бедро и колено подогнаны так, чтобы опорная стопа не скользила: длину шага даёт stepOf в world/gait.ts. */
+const WALK_HIP = [23.1, 23, 20.6, 13.3, 7, 0, -5.6, -10, -12, -9.6, -2.1, 1.3, 11.6, 22.1, 29.3, 33, 33.4, 31.4, 28.3, 25];
+const WALK_KNEE = [6.5, 13.3, 17.6, 13.8, 11.6, 7.6, 6, 6.4, 10, 18.5, 35.6, 52, 62, 60, 48, 30, 14.4, 4.8, 2.1, 4.5];
 const WALK_FOOT = [0, -6, -3, 2, 6, 8, 10, 11, 7, -6, -18, -14, -4, 2, 3, 2, 1, 0, 0, 0];
-const RUN_HIP = [35, 30, 22, 12, 2, -7, -12, -10, -2, 12, 26, 38, 48, 54, 56, 54, 50, 45, 41, 38];
-const RUN_KNEE = [22, 38, 42, 36, 26, 18, 16, 28, 50, 76, 95, 102, 96, 80, 60, 40, 26, 18, 16, 18];
+const RUN_HIP = [32, 30, 21.6, 12, 3.5, -2.1, -3, -1, 1, 5.6, 20.4, 35.4, 47.3, 54, 56, 54.4, 51.9, 48.8, 45.5, 38.4];
+const RUN_KNEE = [23.9, 39.5, 43.9, 36.4, 23.8, 12.4, 7.8, 25, 48.9, 82.8, 100.6, 104.6, 96.8, 80, 59.6, 39.3, 24.5, 14.6, 11.1, 17.3];
 const RUN_FOOT = [4, 12, 16, 14, 6, -6, -20, -26, -18, -10, -4, 0, 2, 4, 4, 4, 4, 4, 4, 4];
 const RAD = Math.PI / 180;
 const at = (t: readonly number[], phase: number) => { const u = ((((phase / (Math.PI * 2)) % 1) + 1) % 1) * t.length, i = Math.floor(u), f = u - i; return (t[i]! * (1 - f) + t[(i + 1) % t.length]! * f) * RAD; };
@@ -21,6 +21,8 @@ export interface Stance {
   air: number;
   /** Поворот головы, рад. */
   look: number;
+  /** Вес тела: наклон вперёд при разгоне (назад при торможении) и вбок в повороте, рад. */
+  push: number; bank: number;
   /** Своё время: дыхание и переминание. */
   time: number; seed: number;
   /** 0..1: поднятая рука. */
@@ -43,7 +45,7 @@ export interface Stance {
 }
 /** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
 export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
-export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
+export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, push: 0, bank: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
 
 const N = BONES.length;
 /** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
@@ -165,8 +167,8 @@ function stand(s: Stance, joints: readonly (readonly number[])[], scale: number)
   if (s.seat) { sit(s, joints, scale); return; }
   if (s.sky) { sky(s, joints, scale); return; }
   const J = (i: number) => joints[i]!;
-  const run = clamp((s.speed - 2.2) / 1.6, 0, 1), go = clamp(s.speed / 0.9, 0, 1), idle = 1 - go, lie = clamp(s.fall, 0, 1), air = s.air * (1 - lie);
-  const amp = go * lerp(clamp(0.62 + s.speed * 0.28, 0.6, 1.15), 1, run) * (1 - lie);
+  const run = clamp((s.speed - 2.2) / 1.6, 0, 1), go = clamp(s.speed / 0.5, 0, 1), idle = 1 - go, lie = clamp(s.fall, 0, 1), air = s.air * (1 - lie);
+  const amp = go * lerp(clamp(0.66 + s.speed * 0.29, 0.66, 1.2), 1, run) * (1 - lie);
   const breathe = Math.sin(s.time * 1.7 + s.seed * 9), sway = Math.sin(s.time * 0.55 + s.seed * 5);
   const phase = s.gait;
   const leg = (ph: number, walk: readonly number[], fast: readonly number[]) => lerp(at(walk, ph), at(fast, ph), run) * amp;
@@ -175,16 +177,17 @@ function stand(s: Stance, joints: readonly (readonly number[])[], scale: number)
   root.fill(0);
   root[0] = cy * scale; root[2] = sy * scale; root[5] = scale; root[8] = -sy * scale; root[10] = cy * scale;
   const twist = Math.cos(phase) * 0.09 * amp * (1 + run * 0.6);
-  const lean = 0.03 * go + 0.17 * run + 0.05 * air;
-  bone(0, J(0), euler(lean * 0.35, twist, Math.sin(phase) * 0.045 * amp + sway * 0.025 * idle));
-  bone(1, J(1), euler(lean * 0.35, -twist * 0.6, -Math.sin(phase) * 0.035 * amp - sway * 0.022 * idle));
-  bone(2, J(2), euler(lean * 0.3 + breathe * 0.008, -twist * 1.5, 0));
+  const lean = 0.012 * go + 0.17 * run + 0.05 * air + s.push;
+  bone(0, J(0), euler(lean * 0.35, twist, Math.sin(phase) * 0.045 * amp + sway * 0.025 * idle + s.bank * 0.6));
+  bone(1, J(1), euler(lean * 0.35, -twist * 0.6, -Math.sin(phase) * 0.035 * amp - sway * 0.022 * idle + s.bank * 0.4));
+  // Грудь раскрыта, плечи назад.
+  bone(2, J(2), euler(lean * 0.3 + breathe * 0.008 - 0.035 * (1 - run) * (1 - lie), -twist * 1.5, 0));
   bone(3, J(3), euler(-lean * 0.35, s.look * 0.35 + twist * 0.5, 0));
   bone(4, J(4), euler(-lean * 0.35 + 0.03, s.look * 0.6 + twist * 0.5, lie * 0.25));
   for (const [side, arm, elbow, hand, hip, knee, foot, ph] of [[1, 5, 7, 9, 11, 13, 15, phase], [-1, 6, 8, 10, 12, 14, 16, phase + Math.PI]] as const) {
     const a = J(arm), e = J(elbow), hang = Math.atan2(Math.abs(e[0]! - a[0]!), a[1]! - e[1]!);
     // Рука идёт навстречу своей ноге.
-    const swing = (-Math.cos(ph + 0.25) * lerp(0.34, 0.7, run)) * amp;
+    const swing = (-Math.cos(ph + 0.25) * lerp(0.42, 0.72, run)) * amp;
     // Голосует правой рукой и чуть покачивает ею.
     const up = side < 0 ? s.hail * (1 - lie) : 0, open = 0.07 + air * 0.75 + lie * (0.9 + s.seed * 0.5) + run * 0.05 + up * (2.05 + Math.sin(s.time * 5.2) * 0.13);
     const drop = -side * (hang - open), hold = side < 0 ? s.umbrella * (1 - lie) : 0;
@@ -193,7 +196,7 @@ function stand(s: Stance, joints: readonly (readonly number[])[], scale: number)
     bone(elbow, e, tilted(lerp(flex, -1.75, hold), side * (hang - open) * 1));
     bone(hand, J(hand), euler(0, 0, 0));
     const h = -leg(ph, WALK_HIP, RUN_HIP) - air * (side > 0 ? 0.75 : 0.2) - lie * 0.25 * (side > 0 ? 1 : 0.2), k = leg(ph, WALK_KNEE, RUN_KNEE) + air * (side > 0 ? 1.1 : 0.7) + 0.03 + lie * 0.55 * (side > 0 ? 1 : 0.3);
-    bone(hip, J(hip), euler(h - lean * 0.35, 0, side * (0.025 + lie * 0.2 - 0.02 * go)));
+    bone(hip, J(hip), euler(h - lean * 0.35, 0, side * (0.025 + lie * 0.2 - 0.02 * go) - s.bank * 0.6));
     bone(knee, J(knee), euler(k, 0, 0));
     bone(foot, J(foot), euler(-leg(ph, WALK_FOOT, RUN_FOOT) - (h + k) * 0.0 + air * 0.45 + lie * 0.5 - idle * (1 - lie) * (h + k), side * 0.12 * (1 - run), 0));
   }

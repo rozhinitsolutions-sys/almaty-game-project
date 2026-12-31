@@ -1,9 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { atan, attribute, cameraPosition, cos, diffuseColor, dot, float, floor, fwidth, hash, length, max, mix, mod, normalize, normalView, positionGeometry, positionWorld, sin, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { atan, attribute, cameraPosition, cos, cross, diffuseColor, dot, float, floor, fwidth, hash, length, max, mix, mod, normalize, normalView, positionGeometry, positionViewDirection, positionWorld, sin, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { CONFIG } from '../config';
 import type { City } from '../world/city';
 import { TILE, TREE, TREE_COUNT } from '../world/format';
-import { buildTrees, treeLook, TREE_VARIANTS, type TreeShape } from '../world/treeShapes';
+import { buildTrees, treeLook, whitewashed, TREE_VARIANTS, type TreeShape } from '../world/treeShapes';
 import { aboveGround, bounce, cityGlow, farSun, lampLight, openSky, U, type F, type V2, type V3, type V4 } from './light';
 import { STATIC_LAYER } from './sun';
 import { bareness, leafSeason, SNOW, Y } from './seasons';
@@ -24,8 +24,11 @@ class FoliageModel extends THREE.LightingModel {
   override direct(input: unknown): void {
     const { lightDirection, lightColor, reflectedLight } = input as { lightDirection: V3; lightColor: V3; reflectedLight: { directDiffuse: V3 & { addAssign(v: V3): void } } };
     const nl = dot(normalView as unknown as V3, lightDirection), c = (diffuseColor as unknown as V4).rgb.div(Math.PI);
+    // Лист гладкий и чуть восковой: повёрнутые к солнцу вспыхивают.
+    const shine = max(dot(normalView as unknown as V3, normalize(lightDirection.add(positionViewDirection))), 0).pow(36).mul(0.03).mul(this.leaf).mul(Y.snow.oneMinus());
     const front = mix(max(nl, 0), max(nl.mul(0.8).add(0.2), 0), this.leaf), behind = max(nl.negate().mul(0.7).add(0.3), 0).mul(this.leaf).mul(0.42);
-    reflectedLight.directDiffuse.addAssign(lightColor.mul(c).mul(vec3(front).add(mix(vec3(1.1, 1.25, 0.45), vec3(0.4), Y.snow).mul(behind))));
+    reflectedLight.directDiffuse.addAssign(lightColor.mul(c).mul(vec3(front).add(mix(vec3(1.14, 1.16, 0.66), vec3(0.4), Y.snow).mul(behind))));
+    reflectedLight.directDiffuse.addAssign(lightColor.mul(shine).mul(step(0, nl)));
   }
 }
 
@@ -44,11 +47,15 @@ const leave = (at: number, d: F): F => smoothstep(at, at - T.fade / 2, d);
 const softLight = (c: V3, n: V3, ao: F, open: F, up: F): V3 =>
   c.mul(U.sky).mul(n.y.mul(0.32).add(0.68)).mul(open).mul(ao)
     // Свет, прошедший сквозь кроны сверху: под деревьями не темно, а зелено.
-    .add(bounce(c, open).mul(ao)).add(c.mul(mix(vec3(1, 1.12, 0.6), vec3(1), Y.snow)).mul(U.key.mul(max(U.keyDir.y, 0.12)).mul(0.13).add(U.sky.mul(0.16))).mul(ao))
+    .add(bounce(c, open).mul(ao)).add(c.mul(mix(vec3(1.02, 1.05, 0.8), vec3(1), Y.snow)).mul(U.key.mul(max(U.keyDir.y, 0.12)).mul(0.13).add(U.sky.mul(0.16))).mul(ao))
     .add(lampLight(c, smoothstep(14, 3, up).mul(0.62).mul(ao.mul(0.5).add(0.5)))).add(cityGlow(c, open.mul(ao)));
 
 /** Рисунок веточки: летом с листвой, зимой голая. */
-const sprig = (S: Surfaces, uv: V2, kind: F): V4 => mix(texture(S.leaves, uv), texture(S.twigs, uv), bareness(kind)) as unknown as V4;
+const sprig = (S: Surfaces, uv: V2, kind: F): V4 => {
+  const c = mix(texture(S.leaves, uv), texture(S.twigs, uv), bareness(kind)) as unknown as V4;
+  // Кадр в конце становится контрастнее и сочнее, поэтому сама листва приглушена: иначе она кислотная.
+  return vec4(mix(vec3(dot(c.rgb, vec3(0.28, 0.62, 0.1))), c.rgb, 0.76), c.a) as unknown as V4;
+};
 /** Иней на голых веточках, снег на лапах ели и на толстых ветвях. */
 const frosted = (c: V3, n: V3, leaf: F, kind: F, rnd: F): V3 => {
   const lies = smoothstep(0.25, 0.8, n.y.add(rnd.sub(0.5).mul(0.5))), bare = bareness(kind);
@@ -56,7 +63,7 @@ const frosted = (c: V3, n: V3, leaf: F, kind: F, rnd: F): V3 => {
 };
 
 /** Дерево из ветвей и веточек. from, to: на каких расстояниях оно видно. */
-function branchMaterial(S: Surfaces, from: number, to: number): THREE.Material {
+function branchMaterial(S: Surfaces, from: number, to: number, fine: boolean): THREE.Material {
   const mat = new THREE.MeshLambertNodeMaterial({ side: THREE.DoubleSide, alphaToCoverage: true });
   const nk = attribute<'vec4'>('nk', 'vec4'), sh = attribute<'vec4'>('shade', 'vec4'), uv0 = attribute<'vec2'>('uv', 'vec2'), t = at(), l = look();
   const c = cos(l.x), s = sin(l.x), turn = (v: V3): V3 => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
@@ -65,10 +72,16 @@ function branchMaterial(S: Surfaces, from: number, to: number): THREE.Material {
   const time = U.time, phase = t.x.mul(0.13).add(t.z.mul(0.17)), sway = sin(time.mul(0.85).add(phase)).mul(0.6).add(sin(time.mul(1.9).add(phase.mul(2.3))).mul(0.4)), own = time.mul(3.1).add(sh.z.mul(40)).add(positionGeometry.y);
   const wind = vec3(sway.mul(0.09), 0, sway.mul(0.06)).mul(positionGeometry.y.mul(0.1)).add(vec3(sin(own), sin(own.mul(1.3)).mul(0.6), cos(own.mul(0.9))).mul(0.034)).mul(sh.y);
   mat.positionNode = t.xyz.add(turn(positionGeometry).mul(t.w).add(wind).mul(step(0.001, fade)));
-  const n = varying(turn(nk.xyz)).normalize() as unknown as V3, leaf = varying(nk.w), kuv = varying(uv0), ao = varying(sh.x), tint = varying(l.y), rnd = varying(sh.z), shown = varying(fade), kind = varying(l.z);
+  const smoothN = varying(turn(nk.xyz)).normalize() as unknown as V3, leaf = varying(nk.w), kuv = varying(uv0), ao = varying(sh.x), tint = varying(l.y), rnd = varying(sh.z), shown = varying(fade), kind = varying(l.z);
   const near = smoothstep(0.45, 1.5, length(positionWorld.sub(cameraPosition)));
   const tex = sprig(S, kuv, kind), sharp = crisp(tex.a, 0.5);
-  const bark = S.tone(varying(sh.w.mul(SURFACE.birch - SURFACE.bark).add(SURFACE.bark)), kuv, 1).mul(0.92);
+  const wood = varying(sh.w.mul(SURFACE.birch - SURFACE.bark).add(SURFACE.bark)), rough = fine ? S.bump(wood, kuv, 1) : vec4(0.5, 0.5, 0.5, 1);
+  // Рельеф коры и поворот каждого листа: у листьев оси веточки не нужны, наклоны всё равно случайные.
+  const across = normalize(vec3(smoothN.z, 0, smoothN.x.negate()).add(vec3(1e-3, 0, 0))), alongN = cross(smoothN, across), lean = texture(S.tilt, kuv).xy.mul(2).sub(1).mul(leaf.mul(bareness(kind).oneMinus()).mul(0.62)), ribs = rough.xy.mul(2).sub(1).mul(leaf.oneMinus()).mul(1.5), slope = lean.add(ribs);
+  const n = smoothN.add(across.mul(slope.x)).add(alongN.mul(slope.y)).normalize() as unknown as V3;
+  // Побелка: в городе стволы вдоль улиц белят почти до пояса. Край неровный, снизу забрызгано.
+  const tall = varying(positionGeometry.y.mul(t.w)), lime = varying(l.w).mul(leaf.oneMinus()).mul(smoothstep(0.05, -0.05, tall.sub(1.15).add(rough.z.sub(0.5).mul(0.22)))).mul(smoothstep(T.mid, T.mid - 40, varying(d))) as unknown as F;
+  const plainBark = S.tone(wood, kuv, 1).mul(0.92).mul(rough.w.mul(0.45).add(0.55)), bark = mix(plainBark, vec3(0.6, 0.59, 0.55).mul(rough.z.mul(0.3).add(0.78)).mul(smoothstep(-0.1, 0.45, tall).mul(0.35).add(0.65)), lime.mul(0.9));
   const green = paint(tex.rgb, tint, rnd), colour: V3 = frosted(mix(bark, mix(leafSeason(green, kind, tint, rnd), tex.rgb, bareness(kind)), leaf) as unknown as V3, n, leaf, kind, rnd);
   const alpha = mix(float(1), sharp.mul(near), leaf).mul(shown);
   mat.colorNode = vec4(colour, alpha);
@@ -77,7 +90,7 @@ function branchMaterial(S: Surfaces, from: number, to: number): THREE.Material {
   mat.normalNode = transformNormalToView(n);
   const up = aboveGround(), open = varying(openSky(aboveGround()));
   mat.emissiveNode = softLight(colour, n, ao, open, up);
-  mat.setupLightingModel = () => new FoliageModel(leaf) as never;
+  mat.setupLightingModel = () => new FoliageModel(leaf.mul(step(kind.sub(TREE.spruce).abs(), 0.5).mul(-0.65).add(1)) as unknown as F) as never;
   return mat;
 }
 
@@ -133,7 +146,7 @@ export class Trees {
   constructor(city: City, surfaces: Surfaces, renderer: THREE.WebGPURenderer) {
     this.city = city;
     const detailed = buildTrees(0), simple = buildTrees(1);
-    const nearMat = branchMaterial(surfaces, -99, T.near), midMat = branchMaterial(surfaces, T.near, T.mid);
+    const nearMat = branchMaterial(surfaces, -99, T.near, true), midMat = branchMaterial(surfaces, T.near, T.mid, false);
     const base = detailed.map(geometryOf);
     detailed.forEach((_, i) => { this.near.push(this.pool(base[i]!, nearMat, 110)); this.mid.push(this.pool(geometryOf(simple[i]!), midMat, 420)); });
     this.studio = photograph(renderer, detailed, base, surfaces);
@@ -216,7 +229,7 @@ export class Trees {
       for (let i = trees.from[id]!; i < trees.from[id + 1]!; i++) {
         const px = tx * TILE + trees.xz[i * 2]! / 256, pz = tz * TILE + trees.xz[i * 2 + 1]! / 256, dist = Math.hypot(px - x, pz - z, up);
         if (dist > r) continue;
-        this.place(px, this.city.heightAt(px, pz), pz, dist, trees.kind[i]!, trees.kind[total + i]! / 128, slack);
+        this.place(px, this.city.heightAt(px, pz), pz, dist, trees.kind[i]!, trees.kind[total + i]! / 128, slack, true);
       }
     }
     const { gorge } = this.city, { tree } = this;
@@ -225,22 +238,24 @@ export class Trees {
       if (c >= 0) for (let i = gorge.treeFrom[c]!; i < gorge.treeFrom[c + 1]!; i++) {
         gorge.tree(c, i, tree);
         const dist = Math.hypot(tree.x - x, tree.z - z, up);
-        if (dist <= r) this.place(tree.x, gorge.heightIn(c, tree.x, tree.z), tree.z, dist, tree.kind, tree.scale, slack);
+        if (dist <= r) this.place(tree.x, gorge.heightIn(c, tree.x, tree.z), tree.z, dist, tree.kind, tree.scale, slack, false);
       }
     }
     for (const p of this.near) this.send(p);
     for (const p of this.mid) this.send(p);
   }
-  private place(x: number, y: number, z: number, dist: number, kind: number, scale: number, slack: number): void {
+  private place(x: number, y: number, z: number, dist: number, kind: number, scale: number, slack: number, city: boolean): void {
     treeLook(x, z, this.own);
+    // Белят целыми улицами и дворами, поэтому решает место, а не дерево.
+    const lime = city && kind !== TREE.spruce && kind !== TREE.birch && whitewashed(x, z) ? 1 : 0;
     const k = kind * TREE_VARIANTS + this.own.variant;
-    if (dist < T.near + slack) this.put(this.near[k]!, x, y, z, scale, kind);
-    if (dist > T.near - T.fade - slack) this.put(this.mid[k]!, x, y, z, scale, kind);
+    if (dist < T.near + slack) this.put(this.near[k]!, x, y, z, scale, kind, lime);
+    if (dist > T.near - T.fade - slack) this.put(this.mid[k]!, x, y, z, scale, kind, lime);
   }
-  private put(p: Pool, x: number, y: number, z: number, scale: number, kind: number): void {
+  private put(p: Pool, x: number, y: number, z: number, scale: number, kind: number, lime: number): void {
     if (p.n >= p.tree.count) return;
     const { own } = this;
-    p.tree.setXYZW(p.n, x, y, z, scale); p.look.setXYZW(p.n++, own.yaw, own.tint, kind, 0);
+    p.tree.setXYZW(p.n, x, y, z, scale); p.look.setXYZW(p.n++, own.yaw, own.tint, kind, lime);
   }
   private send(p: Pool): void {
     p.geometry.instanceCount = p.n;
@@ -290,7 +305,7 @@ function photograph(renderer: THREE.WebGPURenderer, shapes: TreeShape[], base: T
   colour.colorNode = vec4(rgb.clamp(0, 1).sqrt(), 1);
   normal.colorNode = vec4(n.mul(0.5).add(0.5), varying(sh.x));
   // Под прозрачным лежит цвет листвы: по краям уменьшенных копий не будет чужой каймы.
-  const under: Record<number, [number, number, number]> = { [TREE.poplar]: [0.12, 0.17, 0.032], [TREE.elm]: [0.082, 0.125, 0.021], [TREE.oak]: [0.068, 0.11, 0.018], [TREE.birch]: [0.12, 0.17, 0.032], [TREE.spruce]: [0.03, 0.06, 0.02], [TREE.apple]: [0.082, 0.125, 0.021] };
+  const under: Record<number, [number, number, number]> = { [TREE.poplar]: [0.125, 0.16, 0.05], [TREE.elm]: [0.09, 0.125, 0.036], [TREE.oak]: [0.072, 0.105, 0.032], [TREE.birch]: [0.125, 0.16, 0.05], [TREE.spruce]: [0.032, 0.056, 0.033], [TREE.apple]: [0.09, 0.125, 0.036] };
   const meshes: THREE.Mesh[] = [], backs: THREE.Mesh[] = [], plane = new THREE.PlaneGeometry(COLS, 1);
   for (let kind = 0; kind < TREE_COUNT; kind++) {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, blending: THREE.NoBlending, depthWrite: false }), back = new THREE.Mesh(plane, m);

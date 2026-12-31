@@ -1,6 +1,7 @@
 import { CONFIG } from '../config';
 import type { City } from '../world/city';
 import type { Net } from '../world/net';
+import { stepOf } from '../world/gait';
 import { clamp, makeRandom, wrapAngle } from '../world/math';
 import { ofStreet, Places, type Stop } from '../world/places';
 import { emptySpot, Route, wayOf, type Step } from '../world/route';
@@ -352,7 +353,7 @@ export class Taxi {
     const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), step = Math.min(d, pace * STEP);
     p.state = WALK; p.v = d > 0.02 ? pace : 0;
     if (d > 1e-3) { p.x += (dx / d) * step; p.z += (dz / d) * step; p.yaw += wrapAngle(Math.atan2(dx, dz) - p.yaw) * 0.18; }
-    p.gait += (step * Math.PI) / (0.62 + pace * 0.12);
+    p.gait += (step * Math.PI) / stepOf(pace);
     p.hail *= 0.9;
     const y = this.ground(p.x, p.z);
     p.y += clamp(y - p.y, -STEP * 1.8, STEP * 1.8);

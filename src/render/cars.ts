@@ -258,6 +258,15 @@ export function contactMaterial(): THREE.MeshBasicNodeMaterial {
   return mat;
 }
 
+/** Мягкая тень под ногами: без неё в тени домов и ночью человек висит над землёй. */
+export function feetMaterial(): THREE.MeshBasicNodeMaterial {
+  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, color: 0x000000 });
+  const d = smoothstep(0.5, 0.05, varying(positionGeometry).xz.length());
+  mat.opacityNode = d.mul(d).mul(0.62);
+  mat.polygonOffset = true; mat.polygonOffsetFactor = -3; mat.polygonOffsetUnits = -3;
+  return mat;
+}
+
 /** Цвета кузовов: на улицах больше всего белых, серых и чёрных. */
 export const PAINTS: readonly (readonly [number, number])[] = [[0xd9dad8, 27], [0xc9ccce, 8], [0x8d9296, 15], [0x5d6266, 12], [0x15171a, 17], [0x23303f, 5], [0x1f3f66, 4], [0x6b1713, 4], [0x7a6a52, 4], [0x3c4a3c, 2], [0xa88b5a, 2]];
 /** Краска машины потока. Таксистский седан (вид 5) чаще всего белый. */

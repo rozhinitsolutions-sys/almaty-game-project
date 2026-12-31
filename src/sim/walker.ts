@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import { stepOf } from '../world/gait';
 import { clamp, damp, wrapAngle } from '../world/math';
 import { RAPIER, type PhysicsWorld } from './physics';
 
@@ -92,9 +93,10 @@ export class Walker {
       const s = Math.sin(input.yaw), c = Math.cos(input.yaw);
       // Право камеры: (−cos, sin).
       const dx = len > 0.05 ? (s * input.z - c * input.x) / len : 0, dz = len > 0.05 ? (c * input.z + s * input.x) / len : 0;
-      const k = damp(this.grounded ? 11 : 1.6, dt);
+      // Первый шаг быстрый: иначе у ступеньки не хватает хода, чтобы на неё взойти. Дальше разгон плавный.
+      const k = damp(this.grounded ? (len > 0.05 ? C.start + 5 * clamp(1.6 - Math.hypot(vel.x, vel.z), 0, 1) : C.stop) : 1.6, dt);
       vel.x += (dx * top - vel.x) * k; vel.z += (dz * top - vel.z) * k;
-      if (len > 0.05) this.yaw += wrapAngle(Math.atan2(dx, dz) - this.yaw) * damp(12, dt);
+      if (len > 0.05) this.yaw += wrapAngle(Math.atan2(dx, dz) - this.yaw) * damp(C.turn, dt);
       if (input.jump && this.grounded) { vel.y = C.jump; this.grounded = false; }
     }
     if (this.grounded && vel.y <= 0) vel.y = -0.3; else vel.y -= CONFIG.sim.gravity * 1.25 * dt;
@@ -110,7 +112,7 @@ export class Walker {
     const rx = m.x / dt, rz = m.z / dt;
     if (Math.hypot(rx, Math.max(0, m.y / dt), rz) < Math.hypot(vel.x, vel.z) * 0.8) { vel.x += (rx - vel.x) * 0.5; vel.z += (rz - vel.z) * 0.5; }
     this.speed = Math.hypot(rx, rz);
-    this.gait += (this.speed * dt * Math.PI) / (0.6 + this.speed * 0.16);
+    this.gait += (this.speed * dt * Math.PI) / stepOf(this.speed);
     this.sync();
   }
 

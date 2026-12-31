@@ -194,7 +194,7 @@ export class View {
     this.car = new CarView(sim.car, assets.cars, noise, false, true);
     this.crowd = new CrowdView(sim, assets.people, noise, assets.surfaces.people);
     this.crowd.park = this.landmarks?.park ?? null;
-    scene.add(this.props.group, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.skids.mesh, this.smoke.mesh, this.glows.mesh, this.fall.mesh, this.rain.mesh);
+    scene.add(this.props.group, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.crowd.feet, this.skids.mesh, this.smoke.mesh, this.glows.mesh, this.fall.mesh, this.rain.mesh);
     if (sim.plane && sim.chute) {
       this.plane = new PlaneView(sim.plane, noise); this.chute = new ChuteView(sim.chute, noise);
       scene.add(this.plane.group, this.chute.group, this.chute.pack);
@@ -210,7 +210,7 @@ export class View {
     scene.add(this.friends.group);
     this.use(R.autoTier, true, true);
     this.unseen.push(this.grass?.mesh, this.fall.mesh, this.rain.mesh);
-    this.blind.push(...this.unseen, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.smoke.mesh, this.glows.mesh);
+    this.blind.push(...this.unseen, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.crowd.feet, this.smoke.mesh, this.glows.mesh);
     this.resize();
   }
 

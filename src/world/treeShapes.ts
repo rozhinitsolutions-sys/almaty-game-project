@@ -71,7 +71,7 @@ class Builder {
 
 interface Wood { pts: V[]; r: number[] }
 /** Ветка: кольца вдоль кривой, сечение не перекручивается. */
-function tube(b: Builder, w: Wood, sides: number, ao: (p: V) => number, bark: number, height: number): void {
+function tube(b: Builder, w: Wood, sides: number, ao: (p: V) => number, bark: number, height: number, lobes?: (a: number, y: number) => number): void {
   const n = w.pts.length, round = Math.max(1, Math.round((w.r[0]! * Math.PI * 2) / 0.9));
   let side: V = [1, 0, 0], along = 0, prev = -1;
   for (let k = 0; k < n; k++) {
@@ -82,7 +82,7 @@ function tube(b: Builder, w: Wood, sides: number, ao: (p: V) => number, bark: nu
     if (k) along += len(sub(p, w.pts[k - 1]!));
     let first = -1;
     for (let j = 0; j <= sides; j++) {
-      const a = (j / sides) * Math.PI * 2, o = add(add([0, 0, 0], side, Math.cos(a)), other, Math.sin(a)), v = b.vertex(add(p, o, w.r[k]!), o, 0, (j / sides) * round, along / 0.9, ao(p), (p[1] / height) ** 2 * 0.25, 0.5, bark);
+      const a = (j / sides) * Math.PI * 2, o = add(add([0, 0, 0], side, Math.cos(a)), other, Math.sin(a)), v = b.vertex(add(p, o, w.r[k]! * (lobes ? lobes(a, p[1]) : 1)), o, 0, (j / sides) * round, along / 0.9, ao(p), (p[1] / height) ** 2 * 0.25, 0.5, bark);
       if (first < 0) first = v;
     }
     if (prev >= 0) for (let j = 0; j < sides; j++) b.i.push(prev + j, prev + j + 1, first + j, first + j, prev + j + 1, first + j + 1);
@@ -117,14 +117,17 @@ export function buildTree(kind: number, variant: number, detail: 0 | 1): TreeSha
   /** Веточка с листвой: две половины под углом, чтобы не выглядеть листом бумаги. */
   const card = (base: V, dir: V, face: V, size: number, wide: number, fold: number, tone: number) => {
     const side = norm(cross(dir, face)), up = norm(cross(side, dir)), w = (size * wide) / 2, tip = add(base, dir, size);
+    // Веточка не доска: к концу она провисает под своим весом.
+    const middle = add(add(base, dir, size * 0.52), [0, 1, 0], size * 0.035);
+    if (!detail) tip[1] -= size * (kind === TREE.spruce ? 0.05 : 0.13);
     const put = (p: V, x: number, y: number) => {
       const o = outward(p), own = dot(up, o) < 0 ? -1 : 1;
       return b.vertex(p, norm(add([o[0] * 0.8, o[1] * 0.8, o[2] * 0.8], up, own * (detail ? 0.16 : 0.36))), 1, uAt(x), vAt(y), ao(p), 0.35 + 0.65 * (1 - y), tone, S.bark);
     };
     const edge = (p: V, k: number): V => add(add(p, side, k * w * Math.cos(fold)), up, w * Math.sin(fold));
     if (fold > 0) {
-      const a = put(edge(base, -1), 0, 1), m = put(base, 0.5, 1), c = put(edge(base, 1), 1, 1), d = put(edge(tip, -1), 0, 0), e = put(tip, 0.5, 0), f = put(edge(tip, 1), 1, 0);
-      b.i.push(a, m, d, d, m, e, m, c, e, e, c, f);
+      const rows = [[base, 1], [middle, 0.48], [tip, 0]] as const, v = rows.flatMap(([p, y]) => [put(edge(p, -1), 0, y), put(p, 0.5, y), put(edge(p, 1), 1, y)]);
+      for (const r of [0, 3]) for (const q of [0, 1]) { const o = r + q; b.i.push(v[o]!, v[o + 1]!, v[o + 3]!, v[o + 3]!, v[o + 1]!, v[o + 4]!); }
     } else {
       const a = put(edge(base, -1), 0, 1), c = put(edge(base, 1), 1, 1), d = put(edge(tip, -1), 0, 0), f = put(edge(tip, 1), 1, 0);
       b.i.push(a, c, d, d, c, f);
@@ -132,11 +135,12 @@ export function buildTree(kind: number, variant: number, detail: 0 | 1): TreeSha
   };
 
   // Ствол: внизу расходится к корням, кверху тоньше.
-  const stem: V[] = [], stemR: number[] = [], top = S.lead > 0.5 ? H * S.lead : S.start + tall * S.lead, steps = detail ? 5 : 9;
+  const stem: V[] = [], stemR: number[] = [], top = S.lead > 0.5 ? H * S.lead : S.start + tall * S.lead, steps = detail ? 5 : 13;
   const axis = (y: number): V => { const t = y / H; return [Math.cos(lean) * bow * Math.sin(t * 3) * (0.4 + t), y, Math.sin(lean) * bow * Math.sin(t * 3) * (0.4 + t)]; };
   for (let k = 0; k <= steps; k++) { const t = (k / steps) ** 1.25, y = -0.35 + (top + 0.35) * t; stem.push(axis(y)); stemR.push(S.trunk * (k === 0 ? 1.55 : 1) * lerp(1, S.lead > 0.5 ? 0.1 : 0.62, t ** 1.1)); }
   const woods: Wood[] = [{ pts: stem, r: stemR }];
-  tube(b, woods[0]!, detail ? 5 : 9, ao, S.bark, H);
+  // Ствол не труба: он гранёный, а у земли расходится буграми корней.
+  tube(b, woods[0]!, detail ? 5 : 14, ao, S.bark, H, detail ? undefined : (a, y) => 1 + 0.05 * Math.sin(a * 2 + wave[0] + y * 0.7) + 0.04 * Math.sin(a * 5 + wave[1] - y * 0.4) + Math.exp(-Math.max(0, y) * 4.5) * (0.16 + 0.2 * Math.sin(a * 4 + wave[2])));
 
   if (kind === TREE.spruce) {
     // Ель: мутовки лап до самой земли. Лапы повёрнуты на бок и свисают: сбоку дерево плотное.
@@ -189,6 +193,9 @@ export function buildTree(kind: number, variant: number, detail: 0 | 1): TreeSha
   }
   return b.finish();
 }
+
+/** Белят ли стволы в этом квартале: клетка 180 м, две из трёх. */
+export const whitewashed = (x: number, z: number): boolean => ((Math.imul(Math.floor(x / 180), 73856093) ^ Math.imul(Math.floor(z / 180), 19349663)) >>> 4) % 3 !== 0;
 
 /** Все породы и формы: порода × TREE_VARIANTS + форма. */
 export const buildTrees = (detail: 0 | 1): TreeShape[] => Array.from({ length: TREE_COUNT * TREE_VARIANTS }, (_, i) => buildTree(Math.floor(i / TREE_VARIANTS), i % TREE_VARIANTS, detail));

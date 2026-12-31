@@ -12,7 +12,7 @@ async function pixels(url: string): Promise<Uint8ClampedArray> {
   return x.getImageData(0, 0, canvas.width, canvas.height).data;
 }
 
-export interface SurfaceData { color: Uint8Array; normal: Uint8Array; leaves?: LeafLevel[]; twigs?: LeafLevel[]; people?: Uint8Array }
+export interface SurfaceData { color: Uint8Array; normal: Uint8Array; leaves?: LeafLevel[]; tilt?: Uint8Array; twigs?: LeafLevel[]; people?: Uint8Array }
 /** normal: r и g наклон, b высота, a затенение в углублениях. */
 export async function unpackSurfaces(base: string): Promise<SurfaceData> {
   const [c, h] = await Promise.all([pixels(`${base}surfaces.webp`), pixels(`${base}heights.webp`)]);
@@ -30,11 +30,13 @@ export async function unpackSurfaces(base: string): Promise<SurfaceData> {
   return { color, normal };
 }
 
-const LEAF = 1024, CELLS = 2;
+const CELLS = 2;
 export interface LeafLevel { data: Uint8Array<ArrayBuffer>; width: number; height: number }
 /** Листва с уменьшенными копиями. Просветов в кроне издалека столько же, сколько вблизи: порог подбирается для каждой копии. */
 export async function unpackLeaves(url: string): Promise<LeafLevel[]> {
   const p = await pixels(url), lin = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
+  // Рисунок хранится столбиком: сверху цвет, снизу маска, поэтому сторона — корень из половины точек.
+  const LEAF = Math.sqrt(p.length / 8);
   let w = LEAF, now = new Float32Array(w * w * 4);
   for (let i = 0; i < w * w; i++) { for (let k = 0; k < 3; k++) now[i * 4 + k] = lin[p[i * 4 + k]!]!; now[i * 4 + 3] = p[(i + w * w) * 4]! / 255; }
   const out: LeafLevel[] = [], want: number[] = [];
@@ -59,6 +61,13 @@ export async function unpackLeaves(url: string): Promise<LeafLevel[]> {
   }
 }
 
+/** Куда повёрнут каждый лист: r по ширине веточки, g по длине. */
+async function unpackTilt(url: string): Promise<Uint8Array> {
+  const p = await pixels(url), n = p.length / 2, out = new Uint8Array(n).fill(255);
+  for (let i = 0; i < n; i += 4) { out[i] = p[i]!; out[i + 1] = p[i + n]!; }
+  return out;
+}
+
 /** Рисунки людей: цвет и рядом, в отдельном файле, прозрачность волос. */
 async function unpackPeople(base: string): Promise<Uint8Array> {
   const [c, m] = await Promise.all([pixels(`${base}people.webp`), pixels(`${base}people-mask.webp`)]);
@@ -68,5 +77,5 @@ async function unpackPeople(base: string): Promise<Uint8Array> {
 
 const scope = globalThis as unknown as { WorkerGlobalScope?: unknown; onmessage: unknown; postMessage(m: unknown, t?: Transferable[]): void };
 if (scope.WorkerGlobalScope) scope.onmessage = (e: MessageEvent<string>) => {
-  Promise.all([unpackSurfaces(e.data), unpackLeaves(`${e.data}leaves.webp`), unpackPeople(e.data), unpackLeaves(`${e.data}twigs.webp`)]).then(([d, leaves, people, twigs]) => scope.postMessage({ ...d, leaves, people, twigs }, [people.buffer, d.color.buffer, d.normal.buffer, ...leaves.map((l) => l.data.buffer)] as Transferable[]), (error: unknown) => scope.postMessage({ error: String(error) }));
+  Promise.all([unpackSurfaces(e.data), unpackLeaves(`${e.data}leaves.webp`), unpackPeople(e.data), unpackLeaves(`${e.data}twigs.webp`), unpackTilt(`${e.data}tilt.webp`)]).then(([d, leaves, people, twigs, tilt]) => scope.postMessage({ ...d, leaves, people, twigs, tilt }, [people.buffer, tilt.buffer, d.color.buffer, d.normal.buffer, ...leaves.map((l) => l.data.buffer)] as Transferable[]), (error: unknown) => scope.postMessage({ error: String(error) }));
 };

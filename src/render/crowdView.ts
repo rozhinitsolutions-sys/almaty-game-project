@@ -3,8 +3,9 @@ import { CONFIG } from '../config';
 import { BONES, PART, type PeopleMeta } from '../world/bones';
 import type { PackedMesh } from '../world/models';
 import { STEP, wardrobe, type HeroId } from '../world/wardrobe';
-import { wrapAngle } from '../world/math';
+import { clamp, wrapAngle } from '../world/math';
 import type { Simulation } from '../sim/simulation';
+import { feetMaterial } from './cars';
 import { Humans, outfit, type Outfit } from './humans';
 import { emptyStance, poseMatrices, type SkyStance } from './pose';
 import { Umbrellas } from './umbrellas';
@@ -16,6 +17,13 @@ const STRIDE = 5, HAND = 10;
 export class CrowdView {
   readonly humans: Humans;
   readonly umbrellas: Umbrellas;
+  /** Мягкие тени под ногами, один вызов на всех. */
+  readonly feet = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), feetMaterial(), 96);
+  private readonly spot = new THREE.Matrix4();
+  private ground(x: number, y: number, z: number, size: number): void {
+    const f = this.feet;
+    if (f.count < 96) f.setMatrixAt(f.count++, this.spot.makeScale(size, 1, size).setPosition(x, y + 0.025, z));
+  }
   private readonly joints: PeopleMeta['bodies'];
   /** Сглаженное положение героя: за ним идёт камера. */
   readonly hero = new THREE.Vector3();
@@ -65,6 +73,7 @@ export class CrowdView {
 
   constructor(sim: Simulation, models: { meta: PeopleMeta; meshes: Map<string, PackedMesh> }, noise: THREE.Texture, atlas: THREE.DataArrayTexture) {
     this.sim = sim;
+    this.feet.frustumCulled = false; this.feet.renderOrder = 1; this.feet.count = 0; this.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const n = sim.people?.list.length ?? 0;
     this.heroRow = n;
     this.humans = new Humans(models, n + 1 + CONFIG.online.most, noise, atlas); this.umbrellas = new Umbrellas(n + 1, noise); this.joints = models.meta.bodies;
@@ -82,6 +91,15 @@ export class CrowdView {
     set(PART.top, top); set(PART.bottom, bottom); set(PART.shoes, own.shoes); set(PART.hair, h.hair);
     hero.colours.set(h.skin, 0);
     return hero;
+  }
+  /** Вес тела героя: подаётся вперёд при разгоне, назад при торможении и внутрь поворота. */
+  private push = 0; private bank = 0; private pace = 0; private course = 0;
+  private weigh(w: Simulation['walker'], dt: number): void {
+    if (dt <= 0) return;
+    const v = w.vel.x * Math.sin(w.yaw) + w.vel.z * Math.cos(w.yaw), k = Math.min(1, dt * 9), firm = w.grounded && w.down <= 0;
+    const push = firm ? clamp(((v - this.pace) / dt) * 0.012, -0.12, 0.13) : 0, bank = firm ? clamp((-wrapAngle(w.yaw - this.course) / dt) * v * 0.012, -0.16, 0.16) : 0;
+    this.pace = v; this.course = w.yaw;
+    this.push += (push - this.push) * k; this.bank += (bank - this.bank) * k;
   }
   /** Сменить героя или его одежду. */
   become(id: HeroId, wear = 0): void {
@@ -136,7 +154,7 @@ export class CrowdView {
   update(alpha: number, dt: number, camera: THREE.Camera): void {
     const { sim, humans, prev, cur, s } = this;
     this.time += dt; this.frame++;
-    humans.begin(); this.umbrellas.begin();
+    humans.begin(); this.umbrellas.begin(); this.feet.count = 0;
     const pours = sim.weather.rain > 0.3;
     const cam = camera.position, f = camera.matrixWorld.elements, fx = -f[8]!, fz = -f[10]!;
     if (sim.people) for (const p of sim.people.list) {
@@ -167,9 +185,10 @@ export class CrowdView {
       }
       const posed = d < 45 || (this.frame + p.id) % 3 === 0;
       humans.put(p.id, look.body, look.scale, s, d < 13 ? 0 : d < 42 ? 1 : 2, posed);
+      if (d < 60) this.ground(s.x, s.y, s.z, 0.95 + p.fall * 0.7);
       if (s.umbrella > 0.02 && d < 160) this.shelter(p.id, p.seed, look, posed);
     }
-    s.umbrella = 0; s.from = null; s.turn = 1; this.umbrellas.end();
+    s.umbrella = s.push = s.bank = 0; s.from = null; s.turn = 1; this.umbrellas.end();
     const w = sim.walker;
     if (sim.onFoot) {
       this.hero.set(w.prev.x + (w.pos.x - w.prev.x) * alpha, w.prev.y + (w.pos.y - w.prev.y) * alpha, w.prev.z + (w.pos.z - w.prev.z) * alpha);
@@ -177,8 +196,11 @@ export class CrowdView {
       this.air += ((w.grounded || w.down > 0 ? 0 : 1) - this.air) * Math.min(1, dt * 14);
       s.x = this.hero.x; s.y = this.hero.y; s.z = this.hero.z; s.yaw = this.heroYaw;
       s.gait = this.was[1]! + (this.now[1]! - this.was[1]!) * alpha; s.fall = this.was[2]! + (this.now[2]! - this.was[2]!) * alpha; s.fallYaw = w.fallYaw;
+      this.weigh(w, dt); s.push = this.push; s.bank = this.bank;
       s.speed = w.speed; s.air = this.air; s.look = s.hail = 0; s.time = this.time; s.seed = 0.4;
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
+      s.push = s.bank = 0;
+      if (this.air < 0.9) this.ground(s.x, s.y, s.z, (0.95 + s.fall * 0.7) * (1 - this.air * 0.8));
     }
     if (sim.mode === 'cabin' && sim.fair?.on && this.park) {
       const m = this.park.seat, wild = sim.fair.on === 'coaster';
@@ -219,6 +241,6 @@ export class CrowdView {
       this.back.set(poseMatrices.subarray(24, 36));
     }
     this.company(cam);
-    humans.end();
+    humans.end(); this.feet.instanceMatrix.needsUpdate = true;
   }
 }

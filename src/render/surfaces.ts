@@ -15,6 +15,8 @@ export class Surfaces {
   readonly normal: THREE.DataArrayTexture;
   /** Веточки с листвой: четыре рисунка, прозрачность в альфе. */
   readonly leaves: THREE.DataTexture;
+  /** Наклон каждого листа на этих рисунках. */
+  readonly tilt: THREE.DataTexture;
   /** Те же веточки зимой, без листвы. */
   readonly twigs: THREE.DataTexture;
   /** Рисунки людей: слой на каждое тело. */
@@ -42,6 +44,9 @@ export class Surfaces {
       t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true;
       return t;
     };
+    const side = Math.sqrt(d.tilt!.length / 4), t = new THREE.DataTexture(d.tilt as Uint8Array<ArrayBuffer>, side, side, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.colorSpace = THREE.NoColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+    this.tilt = t;
     this.leaves = sprigs(d.leaves!); this.twigs = sprigs(d.twigs!);
   }
 

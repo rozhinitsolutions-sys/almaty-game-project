@@ -323,7 +323,7 @@ export const CONFIG = {
       { title: 'Костюм', body: 'heroineSuit', shoes: 0x1d1714, colours: [['Чёрный', 0x17181c, 0x17181c], ['Белый', 0xd8d5cc, 0xd8d5cc], ['Синий', 0x24304c, 0x24304c], ['Пудровый', 0xb5857e, 0xb5857e]] },
     ] },
   },
-  walker: { radius: 0.27, height: 1.78, walk: 1.75, run: 5.4, jump: 4.6, knock: 2.4, reach: 1.7 },
+  walker: { radius: 0.27, height: 1.78, walk: 1.75, run: 5.4, jump: 4.6, knock: 2.4, reach: 1.7, start: 7.5, stop: 10, turn: 9 },
   traffic: {
     /** Машин в памяти и на улицах вокруг игрока днём и ночью. */
     pool: 130,
@@ -717,7 +717,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.22, 'twigs.webp': 0.19, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
+    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.40, 'tilt.webp': 0.05, 'twigs.webp': 0.16, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },
