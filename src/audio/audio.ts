@@ -3,6 +3,7 @@ import { CAR, HORN } from '../sim/friends';
 import type { Simulation } from '../sim/simulation';
 import type { Chime } from '../sim/taxi';
 import { clamp, smoothstep } from '../world/math';
+import { renderCue, type Cue } from './cues';
 import { Radio } from './radio';
 import { ENGINE_LOOP_RPM, loopWeights, renderEngineLoop } from './synth';
 
@@ -16,6 +17,9 @@ interface Voice { id: number; road: GainNode; tone: BiquadFilterNode; motor: Gai
 /** Звук целиком процедурный. Браузер разрешает его только после действия игрока. */
 export class GameAudio {
   private ctx: AudioContext | null = null;
+  /** Выход браузера. Появляется с первым нажатием в меню, а звуки улицы (`ctx`) строятся только с началом игры. */
+  private live: AudioContext | null = null;
+  private readonly cues = new Map<Cue, AudioBuffer>();
   private master!: GainNode;
   private engineFilter!: BiquadFilterNode;
   private readonly loops: { src: AudioBufferSourceNode; gain: GainNode; rpm: number; load: boolean; index: number }[] = [];
@@ -56,11 +60,32 @@ export class GameAudio {
   private siren!: { osc: OscillatorNode; gain: GainNode; pan: StereoPannerNode };
   paused = false;
 
+  private wake(): AudioContext | null {
+    if (!this.live) try { this.live = new AudioContext(); } catch { return null; }
+    if (this.live.state === 'suspended') void this.live.resume();
+    return this.live;
+  }
+
+  /** Звук меню. Идёт мимо общей громкости улицы, поэтому слышен и на паузе. Наведение не будит звук: браузер ждёт нажатия. */
+  menu(cue: Cue, rate = 1): void {
+    if (this.volume <= 0 || (cue === 'hover' && this.live?.state !== 'running')) return;
+    const ctx = this.wake();
+    if (!ctx) return;
+    let buffer = this.cues.get(cue);
+    if (!buffer) { const data = renderCue(cue, ctx.sampleRate); buffer = ctx.createBuffer(1, data.length, ctx.sampleRate); buffer.copyToChannel(data, 0); this.cues.set(cue, buffer); }
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    // Повторы чуть разной высоты: одинаковые звуки подряд режут слух.
+    src.buffer = buffer; src.playbackRate.value = rate * (cue === 'hover' || cue === 'pick' ? 0.97 + Math.random() * 0.06 : 1);
+    g.gain.value = A.menu * this.volume;
+    src.connect(g).connect(ctx.destination); src.start();
+    src.onended = () => { g.disconnect(); };
+  }
+
   /** Вызывать из обработчика клавиши или клика. */
   unlock(): void {
     if (this.ctx) { if (this.ctx.state === 'suspended' && !this.paused) void this.ctx.resume(); return; }
-    let ctx: AudioContext;
-    try { ctx = new AudioContext(); } catch { return; }
+    const ctx = this.wake();
+    if (!ctx) return;
     this.ctx = ctx;
     this.master = ctx.createGain();
     this.master.gain.value = 0;

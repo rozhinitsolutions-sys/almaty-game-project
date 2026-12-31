@@ -11,6 +11,7 @@ import { emptyFly, type FlyInput } from './sim/plane';
 import { initPhysics } from './sim/physics';
 import { Simulation, type Mode } from './sim/simulation';
 import { emptyWalk, type WalkInput } from './sim/walker';
+import { Feel } from './ui/feel';
 import { Hud, type Stats } from './ui/hud';
 import { Input, type Action } from './ui/input';
 import { Minimap } from './ui/minimap';
@@ -114,6 +115,7 @@ export class Game {
     this.input = new Input(host);
     this.input.onAction = (a) => this.action(a);
     this.input.onGesture = () => this.audio.unlock();
+    const feel = new Feel((cue, rate) => this.audio.menu(cue, rate), () => this.settings.clicks === 'on');
     if (isTouch()) { this.touch = new Touch(this.input, (a) => this.action(a)); }
     document.getElementById('menu-share')!.addEventListener('click', () => { void this.invite(0); });
     this.hud = new Hud(this.settings, {
@@ -135,6 +137,7 @@ export class Game {
     new TasksUi(sim, (course) => this.solo(course));
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
     if (sim.career && sim.taxi) this.shop = new ShopUi(sim.career, sim.taxi.purse, () => { sim.taxi!.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
+    if (this.shop) this.shop.heard = (cue) => feel.play(cue);
     this.stats = { backend: view.backend, fps: 0, frameMs: 0, worstMs: 0, simMs: 0, calls: 0, triangles: 0, scale: 1, tiles: 0, tier: 0 };
     this.wasMode = this.input.mode = sim.mode;
     this.hud.mode(sim.mode);

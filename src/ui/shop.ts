@@ -19,6 +19,8 @@ function profile(id: CarId, paint: number): string {
 
 /** Окно автосалона: машины, краски и лётная лицензия. */
 export class ShopUi {
+  /** Итог покупки на слух: получилось или не хватает денег. */
+  heard: (cue: 'buy' | 'pick' | 'no') => void = () => {};
   readonly dialog = $<HTMLDialogElement>('shop');
   private readonly career: Career;
   private readonly purse: Purse;
@@ -36,6 +38,7 @@ export class ShopUi {
   private note(text: string): void { $('shop-note').textContent = text; }
   private done(r: Deal, price: number, text: string): void {
     this.note(r === 'ok' ? text : r === 'poor' ? `Не хватает ${tenge(price - this.purse.money)}` : '');
+    this.heard(r !== 'ok' ? 'no' : price > 0 ? 'buy' : 'pick');
     if (r === 'ok') this.bought(text);
     this.draw();
   }

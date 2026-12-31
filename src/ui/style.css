@@ -155,6 +155,9 @@ input { accent-color: var(--ink); }
 button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: var(--lift); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 #resume { background: var(--sun); color: #2a1c00; }
 button:hover { filter: brightness(1.1); }
+/* Отклик: кнопка сразу поддаётся под пальцем и мягко возвращается. scale, а не transform: у части кнопок transform занят местом на экране. */
+button { transition: scale .18s cubic-bezier(.2, .9, .3, 1.2), translate .16s ease-out, background-size .18s ease-out, color .12s, filter .12s; -webkit-tap-highlight-color: transparent; }
+button:active:not(:disabled) { scale: .96; transition-duration: .04s; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .keys { margin: 16px 0 0; color: var(--mute); font-size: 14px; }
 
@@ -176,9 +179,12 @@ button:hover { filter: brightness(1.1); }
 #start-menu button { min-width: 0; padding: 0; background: none; text-align: left; text-shadow: var(--shade); }
 #start-menu #start-play { min-width: 240px; min-height: 56px; margin: 12px 0 14px; padding: 0 26px; text-shadow: none; font-size: 21px; background: var(--sun); color: #2a1c00; }
 .pick { display: flex; flex-wrap: wrap; gap: 0 22px; }
-.pick button, #menu fieldset label, #start-menu .pick button { min-width: 0; min-height: 44px; padding: 0; border-radius: 0; background: none; color: var(--mute); font-size: 17px; font-weight: 500; text-shadow: var(--shade); }
-.pick button[aria-pressed="true"], #menu fieldset label:has(:checked), #start-menu .pick button[aria-pressed="true"] { color: var(--ink); font-weight: 600; text-decoration: underline 2px; text-underline-offset: 8px; }
-.pick button:hover, #menu fieldset label:hover { color: var(--ink); filter: none; }
+.pick button, #menu fieldset label, #start-menu .pick button { min-width: 0; min-height: 44px; padding: 0; border-radius: 0; background: linear-gradient(var(--ink), var(--ink)) 0 calc(100% - 5px) / 0 2px no-repeat; color: var(--mute); font-size: 17px; font-weight: 500; text-shadow: var(--shade); }
+.pick button[aria-pressed="true"], #menu fieldset label:has(:checked), #start-menu .pick button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background-size: 100% 2px; }
+/* Черта начинается под указателем и дорастает до слова, когда его выбрали. */
+:is(.pick button, #menu fieldset label):hover { color: var(--ink); filter: none; }
+:is(#start-menu .pick button[aria-pressed="false"], #menu fieldset label:not(:has(:checked))):hover { background-size: 14px 2px; }
+#menu fieldset label { transition: background-size .18s ease-out, color .12s; cursor: pointer; }
 
 #start-menu .row { display: grid; }
 #start-menu .row:last-child { display: flex; gap: 0 26px; }
@@ -209,9 +215,13 @@ body:has(#menu[open], #help[open]) :is(#dash, #taxi, #deal, #race, #goal, #turn,
 #menu nav :where([role="tab"], #to-help) { min-height: 46px; padding: 0; border-radius: 0; background: none; color: var(--mute); font-size: 19px; font-weight: 500; text-align: left; }
 #menu nav :where([role="tab"], #to-help):hover { color: var(--ink); filter: none; }
 #menu nav [role="tab"][aria-selected="true"] { color: var(--ink); font-weight: 700; }
+#menu nav [role="tab"]:is(:hover, [aria-selected="true"]) { translate: 8px; }
 #menu nav [role="tab"][hidden] { display: none; }
 #menu .pane { display: none; overflow: auto; padding: 48px 40px 40px 48px; overscroll-behavior: contain; }
-#menu .pane.on { display: block; }
+#menu .pane.on { display: block; animation: arrive .16s ease-out; }
+#menu nav { animation: arrive .2s ease-out; }
+:is(#help, #credits, #bench, #shop)[open] { animation: arrive .18s ease-out; }
+@keyframes arrive { from { opacity: 0; translate: -10px; } }
 #menu .pane h2, #menu #places legend { margin: 0 0 10px; color: var(--ink); font-size: 21px; font-weight: 600; line-height: 1.2; }
 #menu .pane > :is(section, fieldset, .two) { margin-bottom: 30px; }
 #menu .pane > * + h2 { margin-top: 30px; }
@@ -222,6 +232,7 @@ body:has(#menu[open], #help[open]) :is(#dash, #taxi, #deal, #race, #goal, #turn,
   #menu nav { flex-direction: row; align-items: center; gap: 0 20px; padding: 10px 16px; overflow-x: auto; }
   #menu nav h1 { display: none; }
   #menu.before nav h1 { display: block; margin: 0; font-size: 24px; }
+  #menu nav [role="tab"]:is(:hover, [aria-selected="true"]) { translate: none; }
   #menu nav [role="tablist"] { display: flex; gap: 0 20px; margin: 0; }
   #menu nav button { flex: none; white-space: nowrap; }
   #menu .pane { padding: 12px 16px 24px; }
@@ -245,7 +256,7 @@ body:has(#menu[open], #help[open]) :is(#dash, #taxi, #deal, #race, #goal, #turn,
 #menu fieldset input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 :is(#help, #credits, #bench) > .buttons { position: sticky; bottom: -26px; margin: 12px -28px -26px; padding: 14px 28px 20px; background: #1b1d1e; box-shadow: 0 -1px 0 #ffffff1f; }
 #help-close { background: var(--sun); color: #2a1c00; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Штраф под кошельком. */
 #fine { margin: 4px 0 0; justify-self: end; text-align: right; font-size: 16px; font-weight: 600; color: var(--hot); }
