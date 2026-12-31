@@ -1,3 +1,4 @@
+import { Panes } from './panes';
 import { cleanName } from '../sim/friends';
 import { CONFIG, type CarId } from '../config';
 import { CARS, choice, dresser } from './garage';
@@ -90,15 +91,16 @@ export class Hud {
     if (this.credits.open) { this.credits.close(); return this.menu.open; }
     if (this.help.open) { this.help.close(); return this.menu.open; }
     if (this.menu.open) this.menu.close();
-    else { this.garage(this.now()); this.menu.showModal(); this.menu.scrollTop = 0; }
+    else { this.garage(this.now()); this.menu.showModal(); this.panes.open(); }
     return this.menu.open;
   }
+  private readonly panes = new Panes(this.menu);
   private readonly credits = $<HTMLDialogElement>('credits');
   private readonly help = $<HTMLDialogElement>('help');
   showHelp(): void { this.help.showModal(); this.help.scrollTop = 0; }
   /** До начала игры в меню только настройки. */
   before(on: boolean): void {
-    this.menu.classList.toggle('before', on);
+    this.menu.classList.toggle('before', on); this.panes.show(on ? 'set' : 'trip');
     $('menu-title').textContent = on ? 'Настройки' : 'Пауза'; $('resume').textContent = on ? 'Готово' : 'Продолжить';
   }
 

@@ -15,9 +15,9 @@ const TITLE: Record<Phase, string> = { free: '', offer: 'Заказ', pickup: '�
 
 const HAUL: Record<Phase, string> = { free: '', offer: 'Доставка', pickup: 'Едем за посылкой', boarding: 'Грузим посылку', ride: 'Везём посылку', done: 'Посылка доставлена' };
 
-const INK = '#fbf7ee', SUN = '#ffc65c', SEA = '#5fd0c5';
+const INK = '#f7f7f4', SUN = '#ffc65c';
 /** Цвет кружка с буквой: у каждого пассажира свой. */
-const faceOf = (c: Client): string => `hsl(${(c.seed * 47) % 360} 42% 42%)`;
+const faceOf = (c: Client): string => `hsl(${(c.seed * 47) % 360} 8% 38%)`;
 const rides = (n: number): string => { const a = n % 10, b = n % 100; return `${n} ${a === 1 && b !== 11 ? 'поездка' : a > 1 && a < 5 && (b < 12 || b > 14) ? 'поездки' : 'поездок'}`; };
 
 /** Телефон таксиста (приложение «Баға»): лента заказов с ценой пассажира, своя цена, доход и профиль. Ещё деньги, подсказка поворота и реплики. DOM меняется, только когда меняется текст. */
@@ -119,18 +119,18 @@ export class TaxiHud {
     for (let i = 0; i < path.length; i += 2) { x0 = Math.min(x0, path[i]!); x1 = Math.max(x1, path[i]!); z0 = Math.min(z0, path[i + 1]!); z1 = Math.max(z1, path[i + 1]!); }
     // Горы сверху, как на мини-карте: «выше» значит к югу.
     const W = cv.width, H = cv.height, k = Math.min((W - 90) / Math.max(200, x1 - x0), (H - 64) / Math.max(120, z1 - z0)), cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, X = (x: number) => W / 2 - (x - cx) * k, Y = (z: number) => H / 2 - (z - cz) * k;
-    g.fillStyle = '#22323c'; g.fillRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
+    g.fillStyle = '#232627'; g.fillRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
     const rx = W / 2 / k + 30, rz = H / 2 / k + 30;
     for (const e of this.city.edges) {
       const l = e.line, a = l[0]!, b = l[1]!;
       if (e.rank < 1 || Math.abs(a - cx) > rx + 300 || Math.abs(b - cz) > rz + 300) continue;
-      g.lineWidth = Math.max(1.2, e.width * k); g.strokeStyle = e.rank > 2 ? '#6d808a' : '#465963';
+      g.lineWidth = Math.max(1.2, e.width * k); g.strokeStyle = e.rank > 2 ? '#74797b' : '#45494b';
       g.beginPath(); for (let i = 0; i < l.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(l[i]!), Y(l[i + 1]!)); g.stroke();
     }
-    for (const [w, c] of [[11, '#10181f'], [6.5, SUN]] as const) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); for (let i = 0; i < path.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(path[i]!), Y(path[i + 1]!)); g.stroke(); }
-    const dot = (x: number, z: number, c: string, t: string) => { g.fillStyle = '#10181f'; g.beginPath(); g.arc(X(x), Y(z), 17, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(X(x), Y(z), 13.5, 0, 7); g.fill(); g.fillStyle = '#10181f'; g.font = '700 17px "Avenir Next", "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, X(x), Y(z) + 1); };
-    g.fillStyle = INK; g.strokeStyle = '#10181f'; g.lineWidth = 4; g.beginPath(); g.arc(X(me.x), Y(me.z), 9, 0, 7); g.stroke(); g.fill();
-    dot(j.to.x, j.to.z, SUN, 'Б'); dot(j.from.x, j.from.z, SEA, 'А');
+    for (const [w, c] of [[11, '#121415'], [6.5, SUN]] as const) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); for (let i = 0; i < path.length; i += 2) g[i ? 'lineTo' : 'moveTo'](X(path[i]!), Y(path[i + 1]!)); g.stroke(); }
+    const dot = (x: number, z: number, c: string, t: string) => { g.fillStyle = '#121415'; g.beginPath(); g.arc(X(x), Y(z), 17, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(X(x), Y(z), 13.5, 0, 7); g.fill(); g.fillStyle = '#121415'; g.font = '700 17px "Avenir Next", "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, X(x), Y(z) + 1); };
+    g.fillStyle = INK; g.strokeStyle = '#121415'; g.lineWidth = 4; g.beginPath(); g.arc(X(me.x), Y(me.z), 9, 0, 7); g.stroke(); g.fill();
+    dot(j.to.x, j.to.z, SUN, 'Б'); dot(j.from.x, j.from.z, INK, 'А');
   }
 
   /** После загрузки сохранения деньги показываются сразу, без счётчика. */

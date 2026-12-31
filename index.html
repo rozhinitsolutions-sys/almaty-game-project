@@ -82,8 +82,8 @@
   <li class="net"><kbd>C</kbd> фразы, гонка, такси</li>
   <li class="walk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> идти</li>
   <li class="walk"><kbd>Shift</kbd> бег</li>
-  <li class="walk"><kbd>Пробел</kbd> прыжок</li>
-  <li class="walk"><kbd>R</kbd> подогнать машину</li>
+  <li class="walk extra"><kbd>Пробел</kbd> прыжок</li>
+  <li class="walk extra"><kbd>R</kbd> подогнать машину</li>
   <li class="drive"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> езда</li>
   <li class="drive"><kbd>Пробел</kbd> ручник</li>
   <li class="drive"><kbd>E</kbd> выйти</li>
@@ -127,11 +127,36 @@
 <p id="osm">© OpenStreetMap contributors</p>
 
 <dialog id="menu" aria-labelledby="menu-title">
-  <h1 id="menu-title">Пауза</h1>
-  <p class="share"><button id="menu-share" type="button">Поделиться игрой</button> <span id="menu-shared" role="status"></span></p>
-  <section id="tasks" hidden><h2>Задания на сегодня</h2>
-    <ul id="tasks-day"></ul>
-    <p id="tasks-note"></p>
+  <nav>
+    <h1 id="menu-title">Пауза</h1>
+    <button id="resume" type="button" autofocus>Продолжить</button>
+    <div role="tablist" aria-orientation="vertical" aria-label="Разделы меню">
+      <button type="button" role="tab" data-pane="trip">Поездка</button>
+      <button type="button" role="tab" data-pane="race">Заезды</button>
+      <button type="button" role="tab" data-pane="pals">Друзья</button>
+      <button type="button" role="tab" data-pane="look">Герой и машина</button>
+      <button type="button" role="tab" data-pane="set">Настройки</button>
+    </div>
+    <button id="to-help" type="button">Управление</button>
+  </nav>
+  <div class="pane" role="tabpanel" data-pane="trip">
+    <section class="tasks" hidden><h2>Задания на сегодня</h2>
+      <ul id="tasks-day"></ul>
+      <p id="tasks-note"></p>
+    </section>
+    <fieldset id="places"><legend>Показать дорогу</legend></fieldset>
+    <section><h2>Перейти сразу</h2>
+      <div class="buttons">
+        <button id="to-plane" type="button">К самолёту</button>
+        <button id="to-heli" type="button">К вертолёту</button>
+        <button id="restart" type="button">Вернуться на Арбат</button>
+      </div>
+    </section>
+    <section class="tasks" hidden><h2>Места города</h2>
+      <p id="tasks-spots"></p>
+    </section>
+  </div>
+  <div class="pane" role="tabpanel" data-pane="race">
     <h2>Заезды на время</h2>
     <div id="tasks-race"></div>
     <h2>Рекорды друзей</h2>
@@ -139,16 +164,28 @@
     <ol id="board-list"></ol>
     <p id="board-note"></p>
     <p id="board-top"></p>
-    <h2>Места города</h2>
-    <p id="tasks-spots"></p>
-  </section>
-  <section id="online" hidden><h2>Друзья в городе</h2>
+  </div>
+  <div class="pane" role="tabpanel" data-pane="pals">
+    <h2>Друзья в городе</h2>
+    <section id="online" hidden>
     <label class="name">Ваше имя <input type="text" name="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
     <p id="online-note"></p>
     <ul id="online-list"></ul>
     <button id="online-race" type="button" hidden>Устроить гонку</button>
     <button id="online-taxi" type="button" hidden>Вызвать такси-друга</button>
   </section>
+    <p class="share"><button id="menu-share" type="button">Поделиться игрой</button> <span id="menu-shared" role="status"></span></p>
+  </div>
+  <div class="pane" role="tabpanel" data-pane="look">
+    <h2>Герой и машина</h2>
+    <fieldset><legend>Герой</legend>
+    <label><input type="radio" name="hero" value="man">Парень</label>
+    <label><input type="radio" name="hero" value="woman">Девушка</label>
+  </fieldset>
+    <fieldset><legend>Одежда</legend><div id="menu-wear" class="wear"></div></fieldset>
+    <fieldset id="garage"><legend>Машина</legend><div id="menu-cars" class="pick"></div></fieldset>
+  </div>
+  <div class="pane" role="tabpanel" data-pane="set">
   <div class="two">
   <section><h2>Графика</h2>
   <fieldset><legend>Качество</legend>
@@ -176,11 +213,8 @@
   </fieldset>
   </section>
   <section><h2>Город</h2>
-  <fieldset><legend>Герой</legend>
-    <label><input type="radio" name="hero" value="man">Парень</label>
-    <label><input type="radio" name="hero" value="woman">Девушка</label>
-  </fieldset>
-  <fieldset><legend>Одежда</legend><div id="menu-wear" class="wear"></div></fieldset>
+
+
   <fieldset><legend>Время суток</legend>
     <label><input type="radio" name="time" value="flow">Идёт</label>
     <label><input type="radio" name="time" value="day">Всегда день</label>
@@ -226,19 +260,13 @@
   <label class="slider">Радио<input type="range" name="radio" min="0" max="1" step="0.05"></label>
   </section>
   </div>
-  <fieldset id="garage"><legend>Машина</legend><div id="menu-cars" class="pick"></div></fieldset>
-  <fieldset id="places"><legend>Показать дорогу</legend></fieldset>
-  <p id="wipe-note" hidden>Заработок, машины и рекорды сотрутся.</p>
-  <div class="buttons">
-    <button id="resume" type="button" autofocus>Продолжить</button>
-    <button id="to-help" type="button">Управление</button>
-    <button id="to-bench" type="button">Замер скорости</button>
-    <button id="to-plane" type="button">К самолёту</button>
-    <button id="to-heli" type="button">К вертолёту</button>
-    <button id="restart" type="button">Вернуться на Арбат</button>
-    <button id="wipe" type="button">Начать с нуля</button>
+    <div class="buttons">
+      <button id="to-bench" type="button">Замер скорости</button>
+      <button id="wipe" type="button">Начать с нуля</button>
+    </div>
+    <p id="wipe-note" hidden>Заработок, машины и рекорды сотрутся.</p>
   </div>
-  </dialog>
+</dialog>
 
 <dialog id="help" aria-labelledby="help-title">
   <h1 id="help-title">Управление</h1>
@@ -291,12 +319,12 @@
     <nav id="start-menu" hidden>
       <div class="row">
         <div class="who"><span id="start-hero-title">Герой</span><div id="start-hero" class="pick" role="group" aria-labelledby="start-hero-title"></div></div>
-        <label id="start-name-row" class="who" hidden>Имя для друзей <input type="text" id="start-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
+        <label id="start-name-row" class="who" hidden><span>Имя для друзей</span> <input type="text" id="start-name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Игрок"></label>
       </div>
       <div class="who"><span id="start-wear-title">Одежда</span><div id="start-wear" class="wear" role="group" aria-labelledby="start-wear-title"></div></div>
       <div class="row">
         <div class="who"><span id="start-ride-title">На чём начать</span><div id="start-ride" class="pick" role="group" aria-labelledby="start-ride-title"></div></div>
-        <label id="start-where">Откуда начать <select id="start-place"></select></label>
+        <label id="start-where" class="who"><span>Откуда начать</span> <select id="start-place"></select></label>
       </div>
       <div class="who" id="start-cars"><span id="start-car-title">Машина</span><div id="start-car" class="pick" role="group" aria-labelledby="start-car-title"></div></div>
       <p id="start-about" role="status"></p>

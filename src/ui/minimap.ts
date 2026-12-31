@@ -7,7 +7,7 @@ import { emptyBox, type Region } from '../world/region';
 import { LINE, REGION_CELL } from '../world/regionFormat';
 import { SHORE } from '../world/rivers';
 
-const M = CONFIG.minimap, INK = '#fbf7ee', SUN = '#ffc65c', HOT = '#ff6a3d';
+const M = CONFIG.minimap, INK = '#f7f7f4', SUN = '#ffc65c', HOT = '#ff6248';
 interface Sheet { key: number; canvas: HTMLCanvasElement; used: number }
 
 /** Куда на плане смещение (dx, dz) по карте, если вверху курс heading. Курс 0 смотрит на юг (+Z), лево при этом +X. */
@@ -57,10 +57,10 @@ export class Minimap {
     const peaks = [0, 0.34, 0.2, 0.55, 0.36, 0.74, 0.5, 1, 0.62, 0.9, 0.42, 0.66, 0.26, 0.42, 0.12, 0], span = 1.75, from = -Math.PI / 2 - span / 2, tall = (M.rim - 1) * dpr;
     const line = (base: number, k: number) => { g.beginPath(); peaks.forEach((p, i) => { const a = from + (span * i) / (peaks.length - 1), q = base + p * k; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); }); g.arc(0, 0, r, from + span, from, true); g.closePath(); };
     g.lineJoin = 'round';
-    line(r, tall); g.lineWidth = 2.5 * dpr; g.strokeStyle = '#10181f'; g.stroke(); g.fillStyle = INK; g.fill();
+    line(r, tall); g.lineWidth = 2.5 * dpr; g.strokeStyle = '#121415'; g.stroke(); g.fillStyle = INK; g.fill();
     // Снег лежит только на вершинах: ниже склоны темнее.
-    line(r, tall * 0.52); g.fillStyle = '#7f97a6'; g.fill();
-    g.lineWidth = 3.5 * dpr; g.strokeStyle = '#10181f';
+    line(r, tall * 0.52); g.fillStyle = '#8b9091'; g.fill();
+    g.lineWidth = 3.5 * dpr; g.strokeStyle = '#121415';
     g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke();
     g.setTransform(1, 0, 0, 1, 0, 0);
   }
@@ -82,11 +82,11 @@ export class Minimap {
   private paint(canvas: HTMLCanvasElement, x0: number, z0: number): void {
     const g = canvas.getContext('2d')!, { files, streets, edges } = this.city, { houses } = files, k = M.scale;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#26363f'; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.fillStyle = '#202324'; g.fillRect(0, 0, canvas.width, canvas.height);
     g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
     // Вода под домами и улицами: реки своей ширины и озёра.
     const { rivers, lakes } = files.index, X1 = x0 + TILE, Z1 = z0 + TILE;
-    g.fillStyle = g.strokeStyle = '#3f6f8c'; g.lineCap = g.lineJoin = 'round';
+    g.fillStyle = g.strokeStyle = '#4b5b66'; g.lineCap = g.lineJoin = 'round';
     for (const r of rivers ?? []) for (let i = 4; i < r.p.length; i += 4) {
       const ax = r.p[i - 4]!, az = r.p[i - 3]!, bx = r.p[i]!, bz = r.p[i + 1]!;
       if (Math.max(ax, bx) < x0 - 20 || Math.min(ax, bx) > X1 + 20 || Math.max(az, bz) < z0 - 20 || Math.min(az, bz) > Z1 + 20) continue;
@@ -97,7 +97,7 @@ export class Minimap {
       g.beginPath(); for (const q of l.shore) { for (let i = 0; i < q.length; i += 2) g[i ? 'lineTo' : 'moveTo'](q[i]! * SHORE, q[i + 1]! * SHORE); g.closePath(); } g.fill();
     }
     // Дома соседних листов заходят через край.
-    g.fillStyle = '#3d505c';
+    g.fillStyle = '#34383a';
     g.beginPath();
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       const t = houses.tile(x0 / TILE + dx, z0 / TILE + dz);
@@ -114,7 +114,7 @@ export class Minimap {
     for (let cx = Math.floor((x0 - pad) / c); cx <= Math.floor((x0 + TILE + pad) / c); cx++) for (let cz = Math.floor((z0 - pad) / c); cz <= Math.floor((z0 + TILE + pad) / c); cz++) for (const e of streets.get((cx + 512) * 1024 + cz + 512) ?? []) this.seen.add(e);
     g.lineJoin = g.lineCap = 'round';
     for (const rank of [4, 3, 2, 1, 0]) {
-      g.strokeStyle = ['#e4e6df', '#d3d9d5', '#c0cac9', '#a3b0b4', '#667a85'][rank]!;
+      g.strokeStyle = ['#a9adae', '#9ca1a2', '#8b9091', '#747a7c', '#54595b'][rank]!;
       for (const id of this.seen) {
         const e = edges[id]!;
         if (e.rank !== rank) continue;
@@ -138,9 +138,9 @@ export class Minimap {
     if (this.wide.length < M.air.sheets) { const canvas = document.createElement('canvas'); canvas.width = canvas.height = REGION_CELL * M.air.scale; s = { key: cell, canvas, used: 0 }; this.wide.push(s); } else { s = this.wide.reduce((a, b) => (b.used < a.used ? b : a)); s.key = cell; }
     s.used = this.painted = this.frame;
     const g = s.canvas.getContext('2d')!, k = M.air.scale, { info } = region.land, x0 = info.x0 + (cell % region.cols) * REGION_CELL, z0 = info.z0 + Math.floor(cell / region.cols) * REGION_CELL, { box: b } = this;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#26363f'; g.fillRect(0, 0, s.canvas.width, s.canvas.height);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#202324'; g.fillRect(0, 0, s.canvas.width, s.canvas.height);
     g.setTransform(k, 0, 0, k, -x0 * k, -z0 * k);
-    g.fillStyle = '#3d505c'; g.beginPath();
+    g.fillStyle = '#34383a'; g.beginPath();
     for (let i = region.big.from[cell]!; i < region.big.from[cell + 1]!; i++) {
       region.big.read(i, b);
       const c = Math.cos(b.yaw), n = Math.sin(b.yaw), w = b.w / 2, d = b.d / 2;
@@ -149,7 +149,7 @@ export class Minimap {
     g.fill();
     const { ways } = region, { airfield } = info;
     g.lineJoin = g.lineCap = 'round';
-    for (const [kind, color, least] of [[LINE.water, '#3f6f8c', 8], [LINE.street, '#667a85', 7], [LINE.middle, '#a3b0b4', 11], [LINE.main, '#d3d9d5', 16], [LINE.highway, '#e4e6df', 20]] as const) {
+    for (const [kind, color, least] of [[LINE.water, '#4b5b66', 8], [LINE.street, '#54595b', 7], [LINE.middle, '#747a7c', 11], [LINE.main, '#9ca1a2', 16], [LINE.highway, '#a9adae', 20]] as const) {
       g.strokeStyle = color;
       for (let i = ways.from[cell]!; i < ways.from[cell + 1]!; i++) {
         if (ways.kind[i] !== kind) continue;
@@ -161,10 +161,10 @@ export class Minimap {
     // Дорога на Медеу нарисована подробнее остальных: берётся из ущелья.
     const { gorge } = this.city;
     if (gorge) {
-      g.strokeStyle = '#d3d9d5';
+      g.strokeStyle = '#9ca1a2';
       for (const w of gorge.ways) { g.lineWidth = Math.max(16, w.width); g.beginPath(); for (let i = 0; i < w.n; i++) g[i ? 'lineTo' : 'moveTo'](gorge.points[(w.from + i) * 3]!, gorge.points[(w.from + i) * 3 + 2]!); g.stroke(); }
     }
-    g.lineCap = 'butt'; g.strokeStyle = '#7f97a6';
+    g.lineCap = 'butt'; g.strokeStyle = '#8b9091';
     for (const t of airfield.taxiways) { g.lineWidth = Math.max(18, t.width); g.beginPath(); for (let i = 0; i < t.line.length; i += 2) g[i ? 'lineTo' : 'moveTo'](t.line[i]!, t.line[i + 1]!); g.stroke(); }
     g.strokeStyle = INK;
     for (const r of airfield.runways) { g.lineWidth = r.width; g.beginPath(); g.moveTo(r.ax, r.az); g.lineTo(r.bx, r.bz); g.stroke(); }
@@ -187,7 +187,7 @@ export class Minimap {
     g.clearRect(0, 0, px, px);
     g.save();
     g.beginPath(); g.arc(c, c, inner + 1, 0, Math.PI * 2); g.clip();
-    g.fillStyle = '#26363f'; g.fillRect(0, 0, px, px);
+    g.fillStyle = '#202324'; g.fillRect(0, 0, px, px);
     // Экран: вправо и вверх. Курс 0 смотрит на юг (+Z), лево при этом +X.
     const s = Math.sin(heading), q = Math.cos(heading);
     g.setTransform(-q * k, -s * k, s * k, -q * k, c + (p.x * q - p.z * s) * k, c + (p.x * s + p.z * q) * k);
@@ -208,7 +208,7 @@ export class Minimap {
     const { guide, rally } = sim, party = rally?.on && !up ? rally : null, goal = party ? party.end : guide?.goal && !taxi.target && !up ? guide.goal : null, route = party ? party.route : goal ? guide!.route : taxi.route;
     if (route.n > 1 && (taxi.target || goal)) {
       g.lineJoin = g.lineCap = 'round';
-      for (const [w, col] of [[7.5, '#10181f'], [4.6, SUN]] as const) {
+      for (const [w, col] of [[7.5, '#121415'], [4.6, SUN]] as const) {
         g.lineWidth = (w * this.dpr) / k; g.strokeStyle = col;
         g.beginPath();
         let on = false;
@@ -230,7 +230,7 @@ export class Minimap {
     // Подпись у гор стоит прямо при любом повороте.
     const tx = c + to.right * (inner - 17 * this.dpr), ty = c - to.up * (inner - 13 * this.dpr);
     g.font = `600 ${13 * this.dpr}px "Avenir Next", "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-    g.lineWidth = 3.5 * this.dpr; g.strokeStyle = '#10181f'; g.strokeText('выше', tx, ty); g.fillStyle = INK; g.fillText('выше', tx, ty);
+    g.lineWidth = 3.5 * this.dpr; g.strokeStyle = '#121415'; g.strokeText('выше', tx, ty); g.fillStyle = INK; g.fillText('выше', tx, ty);
     if (taxi.hailer) this.mark(taxi.hailer.from.px, taxi.hailer.from.pz, k, inner, heading, INK, 4.6, false);
     const { heli } = sim, { pad } = CONFIG.heli;
     if (mode === 'heli') this.mark(pad.x, pad.z, k, inner, heading, INK, 5, true);
@@ -239,10 +239,10 @@ export class Minimap {
     else if (sim.plane && !this.city.inside(p.x, p.z)) this.mark(sim.plane.pos.x, sim.plane.pos.z, k, inner, heading, INK, 5, true);
     for (const f of sim.friends.list) if (f.on) this.mark(f.at.x, f.at.z, k, inner, heading, CONFIG.online.colours[f.slot]!, 6, true);
     const home = sim.theft?.home;
-    if (home) this.mark(home.x, home.z, k, inner, heading, HOT, 5, true);
-    if (!sim.inCar) this.mark(sim.car.pos.x, sim.car.pos.z, k, inner, heading, HOT, 5, true);
+    if (home) this.mark(home.x, home.z, k, inner, heading, INK, 5, true);
+    if (!sim.inCar) this.mark(sim.car.pos.x, sim.car.pos.z, k, inner, heading, INK, 5, true);
     if (goal) this.mark(goal.x, goal.z, k, inner, heading, SUN, 7, true);
-    if (sim.police?.chasing) this.mark(sim.police.pos.x, sim.police.pos.z, k, inner, heading, '#4d8dff', 6, true);
+    if (sim.police?.chasing) this.mark(sim.police.pos.x, sim.police.pos.z, k, inner, heading, HOT, 6, true);
     if (sim.tour?.on && up) this.mark(sim.tour.x, sim.tour.z, k, inner, heading, SUN, 7, true);
     if (sim.airlift?.on) { const h = sim.airlift.haul!.to; this.mark(h.x, h.z, k, inner, heading, SUN, 7, true); }
     const t = up ? null : taxi.target;
@@ -250,7 +250,7 @@ export class Minimap {
     // Игрок: стрелка всегда в центре.
     const yaw = mode === 'foot' ? sim.walker.yaw : sim.craft ? sim.craft.yaw : mode === 'fall' ? sim.chute!.yaw : mode === 'cabin' ? heading : mode === 'ride' ? sim.host!.car.yaw : sim.car.yaw, z = 7.5 * this.dpr;
     g.save(); g.translate(c, c); g.rotate(-(yaw - heading));
-    g.fillStyle = HOT; g.strokeStyle = '#10181f'; g.lineWidth = 2 * this.dpr; g.lineJoin = 'round';
+    g.fillStyle = INK; g.strokeStyle = '#121415'; g.lineWidth = 2 * this.dpr; g.lineJoin = 'round';
     g.beginPath(); g.moveTo(0, -z * 1.15); g.lineTo(z * 0.8, z * 0.85); g.lineTo(0, z * 0.4); g.lineTo(-z * 0.8, z * 0.85); g.closePath();
     g.stroke(); g.fill();
     g.restore();
@@ -267,7 +267,7 @@ export class Minimap {
     const d = Math.hypot(mx, my), max = inner - size * dpr * 0.4;
     if (d > max) { if (!edge) return; mx *= max / d; my *= max / d; }
     g.beginPath(); g.arc(c + mx, c + my, size * dpr, 0, Math.PI * 2);
-    g.fillStyle = color; g.fill(); g.lineWidth = 2 * dpr; g.strokeStyle = '#10181f'; g.stroke();
-    if (size > 6) { g.beginPath(); g.arc(c + mx, c + my, size * dpr * 0.35, 0, Math.PI * 2); g.fillStyle = '#10181f'; g.fill(); }
+    g.fillStyle = color; g.fill(); g.lineWidth = 2 * dpr; g.strokeStyle = '#121415'; g.stroke();
+    if (size > 6) { g.beginPath(); g.arc(c + mx, c + my, size * dpr * 0.35, 0, Math.PI * 2); g.fillStyle = '#121415'; g.fill(); }
   }
 }

@@ -13,7 +13,7 @@ export class TasksUi {
   constructor(sim: Simulation, race: (course: number) => void) {
     this.sim = sim; this.race = race;
     if (!sim.quests) return;
-    $('tasks').hidden = false;
+    for (const e of document.querySelectorAll<HTMLElement>('#menu .tasks')) e.hidden = false;
     const menu = $('menu') as HTMLDialogElement;
     new MutationObserver(() => { if (menu.open) this.draw(); }).observe(menu, { attributes: true, attributeFilter: ['open'] });
   }
