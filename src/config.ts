@@ -717,7 +717,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.68, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.40, 'tilt.webp': 0.05, 'twigs.webp': 0.16, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
+    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.69, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.40, 'tilt.webp': 0.05, 'twigs.webp': 0.16, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },

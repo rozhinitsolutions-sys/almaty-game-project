@@ -6,7 +6,8 @@ import { CAR_SHAPES } from '../src/world/carShapes';
 import type { PeopleMeta } from '../src/world/bones';
 import { inflate } from '../src/world/format';
 import { unpackModels } from '../src/world/models';
-import { carMaterial, glassMaterial, packedGeometry, paintOf, wheelGeometry, wheelMaterial } from '../src/render/cars';
+import { carMaterial, glassMaterial, packedGeometry, paintOf } from '../src/render/cars';
+import { rimOf, wheelGeometry, wheelMaterial } from '../src/render/wheels';
 import { createNoiseMap } from '../src/render/ground';
 import { Humans, outfit } from '../src/render/humans';
 import { BODIES } from '../src/world/bones';
@@ -36,7 +37,7 @@ CAR_SHAPES.forEach((c, i) => {
     m.position.set(i * 3 - 7.5, 0, -lod * 7); m.castShadow = m.receiveShadow = true;
     scene.add(m);
     if (!lod) { const g = new THREE.Mesh(packedGeometry(cars.meshes.get(`${c.id}g`)!), glassMaterial(c, noise)); g.position.copy(m.position); g.renderOrder = 5; scene.add(g); }
-    for (const z of c.axles) for (const s of [1, -1]) { const w = new THREE.Mesh(wheelGeometry(lod ? 0 : 1, c.id === 'classic'), wheelMaterial(noise)); w.scale.setScalar(c.wheel); w.position.set(m.position.x + s * (c.front[3]![0] - 0.12), c.wheel, m.position.z + z); w.castShadow = true; scene.add(w); }
+    for (const z of c.axles) for (const s of [1, -1]) { const w = new THREE.Mesh(wheelGeometry(lod ? 0 : 1, rimOf(c.id)), wheelMaterial(noise)); w.scale.setScalar(c.wheel); w.position.set(m.position.x + s * (c.front[3]![0] - 0.12), c.wheel, m.position.z + z); w.castShadow = true; scene.add(w); }
   }
 });
 const humans = new Humans(people, 40, noise, (await Surfaces.load('/public/textures/')).people);

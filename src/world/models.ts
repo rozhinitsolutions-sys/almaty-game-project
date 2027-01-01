@@ -11,7 +11,7 @@ export interface PackedMesh {
 }
 
 /** Позиции лежат шестнадцатью битами в пределах габарита, нормали восемью. */
-export function packModels(list: readonly PackedMesh[], meta: unknown = null): Uint8Array {
+export function packModels(list: readonly PackedMesh[], meta: unknown = null, grain = 1): Uint8Array {
   const head: { name: string; v: number; i: number; e: number; u?: number; lo: number[]; hi: number[] }[] = [];
   const chunks: Uint8Array[] = [];
   const put = (a: Int16Array | Uint16Array | Int8Array | Uint8Array) => { const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); const pad = new Uint8Array(Math.ceil(b.length / 4) * 4); pad.set(b); chunks.push(pad); };
@@ -19,7 +19,7 @@ export function packModels(list: readonly PackedMesh[], meta: unknown = null): U
     const v = m.position.length / 3, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     m.position.forEach((x, i) => { lo[i % 3] = Math.min(lo[i % 3]!, x); hi[i % 3] = Math.max(hi[i % 3]!, x); });
     head.push({ name: m.name, v, i: m.index.length, e: m.extra ? m.extra.length / v : 0, ...(m.uv ? { u: 1 } : {}), lo, hi });
-    put(Uint16Array.from(m.position, (x, i) => Math.round(((x - lo[i % 3]!) / (hi[i % 3]! - lo[i % 3]! || 1)) * 65535)));
+    put(Uint16Array.from(m.position, (x, i) => Math.min(65535, Math.round((((x - lo[i % 3]!) / (hi[i % 3]! - lo[i % 3]! || 1)) * 65535) / grain) * grain)));
     put(Int8Array.from(m.normal, (x) => Math.round(Math.max(-1, Math.min(1, x)) * 127)));
     put(Uint16Array.from(m.index));
     if (m.extra) put(m.extra);

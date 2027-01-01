@@ -8,13 +8,16 @@ import type { Traffic } from '../sim/traffic';
 import { TILE } from '../world/format';
 import { RARE } from '../world/kindSpecs';
 import type { PackedMesh } from '../world/models';
-import { CAR_SHAPES, carMaterial, contactMaterial, glassMaterial, packedGeometry, paintOf, wheelGeometry, wheelMaterial } from './cars';
+import { CAR_SHAPES, carMaterial, contactMaterial, glassMaterial, packedGeometry, paintOf } from './cars';
+import { rimOf, RIMS, wheelGeometry, wheelMaterial } from './wheels';
 import type { Glows } from './glow';
 import type { StreetLight } from './streetLight';
 
 const LOD = [30, 95] as const, PARKED_LOD = [17, 60] as const, WHEELS_FAR = 150, STRIDE = 7, NEAR = 48;
 const { kinds } = CONFIG.traffic;
 
+/** Колёс одного рисунка вблизи, не больше. */
+const RIM_MAX = 96;
 function pool(g: THREE.BufferGeometry, m: THREE.Material, max: number, cast: boolean): THREE.InstancedMesh {
   const mesh = new THREE.InstancedMesh(g, m, max);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -31,7 +34,9 @@ export class TrafficView {
   private readonly drivers: { mesh: THREE.InstancedMesh; paint: THREE.InstancedBufferAttribute; lamp: THREE.InstancedBufferAttribute }[] = [];
   /** Случайное число машины для стекла: дворники у всех ходят вразнобой. */
   private readonly seeds: THREE.InstancedBufferAttribute[] = [];
-  private readonly wheels: [THREE.InstancedMesh, THREE.InstancedMesh];
+  /** Вблизи у каждого рисунка диска своя сетка, вдали одна на всех. */
+  private readonly wheels: THREE.InstancedMesh[];
+  private readonly rims = CAR_SHAPES.map((c) => Math.max(0, (RIMS as readonly string[]).indexOf(rimOf(c.id))));
   private readonly contact: THREE.InstancedMesh;
   private readonly traffic: Traffic;
   private readonly parked: Parked | null;
@@ -75,7 +80,7 @@ export class TrafficView {
       this.drivers[k] = make('d', near, NEAR, false);
     });
     const wm = wheelMaterial(noise);
-    this.wheels = [pool(wheelGeometry(1), wm, 160, true), pool(wheelGeometry(0), wm, all * 4, false)];
+    this.wheels = [...RIMS.map((r) => pool(wheelGeometry(1, r), wm, RIM_MAX, true)), pool(wheelGeometry(0), wm, all * 4, false)];
     this.contact = pool(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMaterial(), all, false);
     this.contact.renderOrder = 1;
     this.group.add(...this.wheels, this.contact);
@@ -101,7 +106,8 @@ export class TrafficView {
     for (const b of this.bodies) for (const l of b) l.mesh.count = 0;
     for (const g of this.glass) g.count = 0;
     for (const d of this.drivers) d.mesh.count = 0;
-    this.wheels[0].count = this.wheels[1].count = this.contact.count = 0;
+    for (const r of this.wheels) r.count = 0;
+    this.contact.count = 0;
     const cam = camera.position, f = camera.matrixWorld.elements, fx = -f[8]!, fz = -f[10]!;
     const lights = night > 0.25 ? 1 : 0, t = this.traffic.time;
     for (const c of this.traffic.cars) {
@@ -128,7 +134,7 @@ export class TrafficView {
       b.lamp.setXYZW(i, c.brake ? 1 : c.colour % 3 ? 0 : -0.55, left, right, lights);
       if (d < 220 && c.mode === 0) { w.makeScale(k.width * 1.22, 1, k.length * 1.13).setPosition(0, 0.03, 0).premultiply(m); this.contact.setMatrixAt(this.contact.count++, w); }
       if (d < WHEELS_FAR) {
-        const mesh = d < 26 && this.wheels[0].count < 156 ? this.wheels[0] : this.wheels[1], track = shape.front[3]![0] - 0.115;
+        const rim = this.wheels[this.rims[c.kind]!]!, mesh = d < 26 && rim.count <= RIM_MAX - 4 ? rim : this.wheels[RIMS.length]!, track = shape.front[3]![0] - 0.115;
         for (let n = 0; n < 4; n++) {
           const front = n < 2;
           e.set(c.spin, front ? c.steer : 0, 0, 'YXZ');
@@ -154,7 +160,8 @@ export class TrafficView {
     for (const l of this.bodies) for (const b of l) flush(b.mesh, b.paint, b.lamp);
     for (const v of this.drivers) flush(v.mesh, v.paint, v.lamp);
     for (let k = 0; k < RARE; k++) flush(this.glass[k]!, this.seeds[k]!);
-    flush(this.wheels[0]); flush(this.wheels[1]); flush(this.contact);
+    for (const r of this.wheels) flush(r);
+    flush(this.contact);
   }
   private readonly w0 = new THREE.Vector3();
 
@@ -186,7 +193,7 @@ export class TrafficView {
         body.lamp.setXYZW(n, -1, 0, 0, 0);
         w.makeScale(k.width * 1.22, 1, k.length * 1.13).setPosition(0, 0.03, 0).premultiply(m); this.contact.setMatrixAt(this.contact.count++, w);
         if (d > 90) continue;
-        const mesh = d < 17 && this.wheels[0].count < 156 ? this.wheels[0] : this.wheels[1], track = shape.front[3]![0] - 0.115;
+        const rim = this.wheels[this.rims[kind]!]!, mesh = d < 17 && rim.count <= RIM_MAX - 4 ? rim : this.wheels[RIMS.length]!, track = shape.front[3]![0] - 0.115;
         for (let c = 0; c < 4; c++) {
           e.set(t.colour[i]! % 6, 0, 0, 'YXZ');
           w.makeRotationFromEuler(e); w.scale(this.w0.setScalar(shape.wheel)); w.setPosition(c % 2 ? track : -track, shape.wheel, shape.axles[c < 2 ? 0 : 1]);

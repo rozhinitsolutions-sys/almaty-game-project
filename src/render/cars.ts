@@ -5,8 +5,8 @@ import { carMap, MAP } from '../world/carMaps';
 import { doorsOf } from '../world/carDoors';
 import { CAR_SHAPES, PART, SEATS, type CarShape } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
-import { merge, tint } from './geometry';
 import { gloss } from './gloss';
+import { bumped } from './wheels';
 import { U, type F, type V2, type V3, type V4 } from './light';
 
 export function packedGeometry(m: PackedMesh): THREE.BufferGeometry {
@@ -94,8 +94,10 @@ function layout(c: CarShape) {
   const at = (uv: unknown): V4 => texture(shapeMap(c), uv as V2) as unknown as V4, m = at(mix(mix(ut, ue, end), us, side)), R = MAP.reach;
   // Стенки ниш и загнутые края фар смотрят вбок и вверх: для них рисунок берётся с вида спереди и сзади.
   const face = at(ue), zs = c.side.map((v) => v[0]), tip = max(step(Math.max(...zs) - 0.42, p.z), step(p.z, Math.min(...zs) + 0.3)).mul(step(p.y, w0[1] - 0.06)), lit = tip.mul(step(0.1, a.z)), pit = tip.mul(step(c.sill + 0.02, p.y));
+  // Фара, загнутая на борт: к границе развёрток рисунок спереди плавно уступает боковому, иначе фара обрывается отвесно.
+  const far = (v: F): F => v.sub(0.5).mul(2).mul(R), nose = Math.max(...zs), wrap = far(face.b).add(smoothstep(nose - 0.2, nose - 0.42, p.z).mul(front).mul(0.07));
   // Стекло спереди и сзади хранится с большим размахом: там шире уплотнитель.
-  return { p, n, px, side, end: end.mul(side.oneMinus()), front, glass: m.r.sub(0.5).mul(2).mul(R).mul(mix(float(1), float(1.8), end.mul(side.oneMinus()))), gap: m.g.mul(R), lamp: mix(m.b, min(m.b, face.b), lit).sub(0.5).mul(2).mul(R), black: mix(m.a, min(m.a, face.a.sub(0.06)), pit).sub(0.5).mul(2).mul(R) };
+  return { p, n, px, side, end: end.mul(side.oneMinus()), front, glass: m.r.sub(0.5).mul(2).mul(R).mul(mix(float(1), float(1.8), end.mul(side.oneMinus()))), gap: m.g.mul(R), lamp: mix(far(m.b), min(far(m.b), wrap), lit) as F, black: mix(m.a, min(m.a, face.a.sub(0.06)), pit).sub(0.5).mul(2).mul(R) };
 }
 /** Открытая дверь: side 1 слева и −1 справа, row 0 передняя, on — вынута ли она из кузова. */
 export interface DoorInputs { side: F; row: F; on: F }
@@ -173,6 +175,8 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const rough = pick1([[painted, mix(mix(float(0.5), float(0.31), flakes), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [bright, float(0.16)], [is(PART.plate), float(0.4)]], float(0.75));
   const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, within ? mix(float(0.5), float(1.15), within) as unknown as F : float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
   const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(within ? albedo.mul(vec3(1.12, 1, 0.86)).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(inner).mul(within).mul(0.75) as unknown as V3 : vec3(0)).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
+  // Отбортовка арки: ровный выступ по кругу, в сетке кузова такой тонкой линии не удержать.
+  if (cut) mat.normalNode = bumped(smoothstep(0.036, 0.014, arch).mul(0.006).mul(sideOn).mul(shell).mul(smoothstep(0.005, 0.002, px)) as F) as never;
   // Дверь рисует та же сетка: кузов пропускает её место, створка оставляет только его.
   const gone = door ? (leaf ? doorMask(c, door, p, shell).oneMinus() : doorMask(c, door, p, shell).mul(door.on)) : float(0);
   // Камера в салоне: простые сиденья и панель уступают место подробным.
@@ -220,42 +224,6 @@ export function glassMaterial(c: CarShape, noise: THREE.Texture, door?: DoorInpu
   const gone = door ? (leaf ? doorMask(c, door, q.p, float(1)).oneMinus() : doorMask(c, door, q.p, float(1)).mul(door.on)) : float(0);
   mat.maskNode = inside.mul(step(gone, 0.5)).greaterThan(0.01) as never;
   return mat;
-}
-
-/** Колесо: шина, диск со спицами, тормоз. Ось вдоль X, радиус 1. */
-export function wheelGeometry(detail: number, steel = false): THREE.BufferGeometry {
-  const w = 0.62, seg = detail > 0 ? 28 : 12;
-  const parts: THREE.BufferGeometry[] = [], R = steel ? 0.66 : 0.735;
-  const tire = [[R, -w / 2 + 0.02], [R + 0.05, -w / 2], [0.93, -w / 2], [0.985, -w / 2 + 0.05], [1, -w / 2 + 0.12], [1, -0.13], [0.975, -0.12], [0.975, -0.08], [1, -0.07], [1, 0.07], [0.975, 0.08], [0.975, 0.12], [1, 0.13], [1, w / 2 - 0.12], [0.985, w / 2 - 0.05], [0.93, w / 2], [R + 0.05, w / 2], [R, w / 2 - 0.02]];
-  parts.push(tint(new THREE.LatheGeometry(tire.map(([r, y]) => new THREE.Vector2(r, y)), seg), 0x19191b));
-  for (const s of [1, -1]) {
-    const disc = [[0.0, 0.2], [0.13, 0.21], [0.17, 0.17]], rim = [[0.665, 0.02], [0.68, 0.14], [0.71, 0.25], [0.735, 0.285], [0.755, 0.285]], back = [[0, 0.0], [0.69, 0.0]], brake = [[0.2, 0.055], [0.5, 0.055], [0.51, 0.03]];
-    const lathe = (pts: number[][], hex: number) => parts.push(tint(new THREE.LatheGeometry((s > 0 ? [...pts].reverse() : pts).map(([r, y]) => new THREE.Vector2(r, y! * s)), seg), hex));
-    if (steel) {
-      // Штампованный диск с прорезями и хромированным колпаком.
-      lathe([[0.3, 0.2], [0.44, 0.13], [0.56, 0.16], [0.61, 0.24], [0.66, 0.27]], 0x8f9396); lathe([[0, 0.34], [0.1, 0.335], [0.2, 0.31], [0.29, 0.25], [0.32, 0.19]], 0xdfe2e5);
-      for (let i = 0; i < 12; i++) parts.push(tint(new THREE.SphereGeometry(1, 8, 6).scale(0.026, 0.03, 0.055).translate(0.5, 0.145 * s, 0).rotateY((i / 12) * Math.PI * 2), 0x070707));
-      continue;
-    }
-    lathe(disc, 0x8d9195); lathe(rim, 0x9ea2a6); lathe(back, 0x0b0b0c);
-    if (detail === 0) { lathe([[0.17, 0.15], [0.67, 0.14]], 0x64686b); continue; }
-    lathe(brake, 0x6f7072);
-    for (let i = 0; i < 5; i++) for (const o of [-0.13, 0.13]) {
-      // Спица сужается к середине, к ободу выгнута наружу, грани скошены.
-      const g = new THREE.BoxGeometry(0.58, 0.07, 0.1, 3, 1, 2), q = g.getAttribute('position');
-      for (let k = 0; k < q.count; k++) { const t = q.getX(k) / 0.58 + 0.5, mid = Math.abs(q.getZ(k)) < 0.01; q.setXYZ(k, q.getX(k), q.getY(k) + s * (0.065 * t * t + (mid && q.getY(k) * s > 0 ? 0.018 : 0)), q.getZ(k) * (0.62 + 0.5 * t)); }
-      g.computeVertexNormals();
-      parts.push(tint(g.translate(0.4, 0.155 * s, 0).rotateY((i / 5) * Math.PI * 2 + o * 1.25), 0x93979b));
-    }
-    for (let i = 0; i < 5; i++) parts.push(tint(new THREE.CylinderGeometry(0.021, 0.021, 0.03, 6).translate(0.1, 0.205 * s, 0).rotateY((i / 5) * Math.PI * 2 + 0.6), 0x3a3b3d));
-    parts.push(tint(new THREE.BoxGeometry(0.16, 0.05, 0.34).translate(0.48, 0.075 * s, 0), 0x232425));
-  }
-  return merge(parts).rotateZ(Math.PI / 2);
-}
-/** Резина и диски. Металл светлый, резина тёмная: различаются по цвету вершин. */
-export function wheelMaterial(noise: THREE.Texture): THREE.Material {
-  const c = varying(attribute<'vec3'>('color', 'vec3')) as unknown as V3, metal = smoothstep(0.12, 0.24, c.g), bright = smoothstep(0.55, 0.7, c.g);
-  return gloss(noise, { albedo: c.mul(metal.mul(0.62).oneMinus()).mul(bright.mul(0.9).oneMinus()), f0: mix(vec3(0.03), c.mul(0.9), metal), rough: mix(mix(float(0.85), float(0.36), metal), float(0.1), bright), coat: float(0), shade: mix(float(0.75), float(1), metal) }, { side: THREE.DoubleSide });
 }
 
 /** Мягкая тень под машиной: сажает её на асфальт и вдали, и в тени домов. */

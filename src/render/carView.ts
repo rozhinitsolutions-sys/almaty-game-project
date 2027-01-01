@@ -4,7 +4,8 @@ import type { CarSpec } from '../config';
 import type { Car } from '../sim/car';
 import { CAR_SHAPES, type CarShape, lampZ } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
-import { carMaterial, contactMaterial, type DoorInputs, glassMaterial, packedGeometry, wheelGeometry, wheelMaterial } from './cars';
+import { carMaterial, contactMaterial, type DoorInputs, glassMaterial, packedGeometry } from './cars';
+import { caliperGeometry, rimOf, wheelGeometry, wheelMaterial } from './wheels';
 import { Cockpit, type Panel } from './cockpit';
 import type { Glows } from './glow';
 import { showParts } from './showcar';
@@ -44,7 +45,7 @@ export class CarView {
   readonly position = new THREE.Vector3();
   readonly quaternion = new THREE.Quaternion();
   private readonly shell = new THREE.Group();
-  private readonly wheels: { pivot: THREE.Group; mesh: THREE.Mesh }[] = [];
+  private readonly wheels: { pivot: THREE.Group; mesh: THREE.Mesh; brake: THREE.Mesh }[] = [];
   private readonly lamps = { brake: uniform(0), left: uniform(0), right: uniform(0), head: uniform(0), reverse: uniform(0) };
   /** Открытая дверь: одна на машину, пассажирская или водительская. */
   private readonly gate = { side: uniform(1), row: uniform(0), on: uniform(0) };
@@ -80,13 +81,14 @@ export class CarView {
     this.contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactMaterial());
     this.contact.renderOrder = 2;
     this.group.add(this.shell, this.contact);
-    const wheelMat = (this.rubber = wheelMaterial(noise));
+    const wheelMat = (this.rubber = wheelMaterial(noise)), caliper = caliperGeometry();
     for (let i = 0; i < 4; i++) {
       const pivot = new THREE.Group(), mesh = new THREE.Mesh(new THREE.BufferGeometry(), wheelMat);
       mesh.castShadow = mesh.receiveShadow = true;
-      pivot.add(mesh);
+      const brake = new THREE.Mesh(caliper, wheelMat); brake.receiveShadow = true;
+      pivot.add(mesh, brake);
       this.group.add(pivot);
-      this.wheels.push({ pivot, mesh });
+      this.wheels.push({ pivot, mesh, brake });
     }
     this.wear();
   }
@@ -131,7 +133,7 @@ export class CarView {
         leaf.add(skin, pane); leaf.visible = false; group.add(leaf);
       }
       const [hx, hy] = middle(shape.head, 0.51, 0.675), [tx, ty] = middle(shape.tail, 0.53, 0.715);
-      suit = { shape, group, driver, leaf, wheel: wheelGeometry(1, classic), head: [hx, hy, classic ? Math.max(...zs) + 0.03 : lampZ(shape, hx, 1) + 0.05], tail: [tx, ty, classic ? Math.min(...zs) - 0.04 : lampZ(shape, tx, -1) - 0.05] };
+      suit = { shape, group, driver, leaf, wheel: wheelGeometry(1, rimOf(id)), head: [hx, hy, classic ? Math.max(...zs) + 0.03 : lampZ(shape, hx, 1) + 0.05], tail: [tx, ty, classic ? Math.min(...zs) - 0.04 : lampZ(shape, tx, -1) - 0.05] };
       if (this.rich) this.furnish(suit);
       this.suits.set(id, suit);
     }
@@ -169,7 +171,7 @@ export class CarView {
     this.shell.add(suit.group); if (this.sign) this.shell.add(this.sign);
     this.contact.position.y = 0.035 - spec.rideHeight;
     this.contact.scale.set(spec.halfSize.x * 2.5, 1, spec.halfSize.z * 2.23);
-    this.wheels.forEach((v, i) => { const w = this.car.wheels[i]!; v.mesh.geometry = suit.wheel; v.mesh.material = suit.tread ?? this.rubber; v.mesh.scale.setScalar(spec.wheelRadius); v.pivot.position.set(w.lx, 0.1 - w.drop, w.lz); });
+    this.wheels.forEach((v, i) => { const w = this.car.wheels[i]!; v.mesh.geometry = suit.wheel; v.mesh.material = suit.tread ?? this.rubber; v.mesh.scale.setScalar(spec.wheelRadius); v.brake.scale.setScalar(spec.wheelRadius); v.brake.visible = !suit.tread && rimOf(suit.shape.id) !== 'steel'; v.pivot.position.set(w.lx, 0.1 - w.drop, w.lz); });
   }
   private readonly rubber: THREE.Material;
   private wink = 0;

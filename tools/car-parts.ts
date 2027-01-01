@@ -68,15 +68,28 @@ function sweep(path: readonly (readonly [number, number])[], profile: readonly (
 }
 
 /** Ниши колёс: тёмный полуцилиндр с дном, виден в вырезе крыла. */
-export function wells(c: CarShape, a: Assembly, seg: number): void {
-  const w = Math.max(...c.plan.map((p) => p[1])), r = c.arch + 0.004, depth = 0.3, low = Math.min(...c.side.map((p) => p[1])) + 0.05;
-  // Ниже днища ниши нет: иначе под высокой машиной торчат её края.
-  const trim = <G extends THREE.BufferGeometry>(g: G): G => { const p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) if (p.getY(i) < low) p.setY(i, low); return g; };
+export function wells(c: CarShape, a: Assembly, seg: number, skin: (y: number, z: number) => number): void {
+  const w = Math.max(...c.plan.map((p) => p[1])), r = c.arch, depth = 0.3, low = Math.min(...c.side.map((p) => p[1])) + 0.05, cy = c.wheel + 0.015;
   for (const z of c.axles) for (const s of [1, -1]) {
-    const g = new THREE.CylinderGeometry(r, r, depth, seg, 1, true, 0, Math.PI * 1.36).rotateZ(Math.PI / 2).rotateX(Math.PI * 0.18 - Math.PI).translate(s * (w - depth / 2 - 0.02), c.wheel + 0.015, z), n = g.getAttribute('normal');
-    for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
-    a.add(trim(g), PART.well, 0.35);
-    a.add(trim(new THREE.CircleGeometry(r, seg).rotateY(s * Math.PI / 2).translate(s * (w - depth - 0.02), c.wheel + 0.015, z)), PART.well, 0.18);
+    // Край металла загнут внутрь точно по борту, дальше чёрный подкрылок. Ниже днища ниши нет: иначе под высокой машиной торчат её края.
+    const fold = { pos: [] as number[], nor: [] as number[], idx: [] as number[] }, liner = { pos: [] as number[], nor: [] as number[], idx: [] as number[] };
+    let edge = w - 0.02;
+    const rims = Array.from({ length: seg + 1 }, (_, i) => { const t = Math.PI * (-0.18 + (1.36 * i) / seg), y = Math.max(low, cy + Math.sin(t) * r), x = skin(y, z + Math.cos(t) * (r + 0.004)); return { t, x }; }), first = rims.find((v) => !Number.isNaN(v.x));
+    if (first) edge = first.x;
+    for (const { t, x } of rims) {
+      if (!Number.isNaN(x)) edge = x;
+      const ny = Math.sin(t), nz = Math.cos(t), put = (g: typeof fold, rr: number, xx: number, out: number): void => { const q = Math.hypot(1, out); g.pos.push(s * xx, Math.max(low, cy + ny * rr), z + nz * rr); g.nor.push((s * out) / q, -ny / q, -nz / q); };
+      put(fold, r + 0.003, edge - 0.001, 1.6); put(fold, r - 0.004, edge - 0.005, 0.5); put(fold, r - 0.006, edge - 0.02, 0);
+      put(liner, r - 0.005, edge - 0.019, 0); put(liner, r + 0.002, w - depth - 0.02, 0);
+    }
+    for (const [g, n] of [[fold, 3], [liner, 2]] as const) {
+      for (let i = 0; i < seg; i++) for (let k = 0; k + 1 < n; k++) { const p = i * n + k, q = p + n; if (s < 0) g.idx.push(p, q, p + 1, p + 1, q, q + 1); else g.idx.push(p, p + 1, q, p + 1, q + 1, q); }
+      const m = new THREE.BufferGeometry(); m.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3)); m.setIndex(g.idx);
+      a.add(m, g === fold ? PART.paint : PART.well, g === fold ? 0.3 : 0.35);
+    }
+    const end = new THREE.CircleGeometry(r * 1.03, 12).rotateY(s * Math.PI / 2).translate(s * (w - depth - 0.02), cy, z), p = end.getAttribute('position');
+    for (let i = 0; i < p.count; i++) if (p.getY(i) < low) p.setY(i, low);
+    a.add(end, PART.well, 0.18);
   }
 }
 
