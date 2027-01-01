@@ -17,7 +17,7 @@ const $ = <T extends HTMLElement>(id: string): T => {
 
 export interface Stats {
   backend: string; fps: number; frameMs: number; worstMs: number; simMs: number;
-  calls: number; triangles: number; scale: number; tiles: number; tier: number;
+  calls: number; triangles: number; scale: number; tiles: number; tier: number; even?: boolean;
 }
 
 export class Hud {
@@ -212,7 +212,7 @@ export class Hud {
     // performance.memory есть только в Chrome.
     const mem = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
     this.stats.textContent = [
-      `${s.backend}, масштаб ${s.scale.toFixed(2)}, ступень ${s.tier}`,
+      `${s.backend}, масштаб ${s.scale.toFixed(2)}, ступень ${s.tier}${s.even ? ', ровные 30' : ''}`,
       `FPS            ${s.fps.toFixed(0)}`,
       `Кадр, мс       ${s.frameMs.toFixed(1)} (худший ${s.worstMs.toFixed(1)})`,
       `Симуляция, мс  ${s.simMs.toFixed(2)}`,

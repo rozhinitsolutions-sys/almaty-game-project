@@ -41,6 +41,8 @@ export async function createRenderer(host: HTMLElement, onLost: () => void): Pro
   renderer.highPrecision = true;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // Проверка ошибок программ заставляет WebGL2 ждать видеокарту. Нужна она только при разработке и в сценариях.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).has('test');
   const backend: Backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
   renderer.onDeviceLost = (info: { reason?: string | null; message: string }) => {
     if (info.reason === 'destroyed') return;

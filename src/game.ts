@@ -25,7 +25,7 @@ import { farText, nameOf, Online } from './ui/online';
 import { CALL, GO } from './sim/hail';
 import { inClaude } from './ui/wire';
 import { cleanName, type Friend } from './sim/friends';
-import { AutoQuality, recallTier, rememberTier } from './ui/autoQuality';
+import { AutoQuality, Pace, recallTier, rememberTier } from './ui/autoQuality';
 import type { StartScreen } from './ui/start';
 import { clearSave, loadBest, loadQuests, loadSave, restore, snapshot, writeBest, writeQuests, writeSave, type Save } from './ui/save';
 import { loadSettings, saveSettings } from './ui/settings';
@@ -453,8 +453,7 @@ export class Game {
     requestAnimationFrame(this.frame);
     if (this.last === 0) { this.last = this.windowStart = now; this.frames = 0; }
     const elapsed = now - this.last;
-    // Небольшой допуск: иначе ограничение 60 на экране 60 Гц пропускало бы кадры.
-    if (!this.probe && elapsed < 1000 / this.settings.fpsLimit - 4) return;
+    if (!this.beat.due(now, this.settings.quality === 'auto' && this.auto.even ? 30 : this.settings.fpsLimit) && !this.probe) return;
     this.last = now;
     const began = performance.now();
     const dt = Math.min(elapsed / 1000, 0.1);
@@ -917,13 +916,17 @@ export class Game {
 
   private readonly power = probePower();
   private readonly first = this.power === 'soft' ? R.softTier : isTouch() ? R.tiers.length - 2 : this.power === 'weak' ? R.weakTier : R.autoTier;
-  private auto = new AutoQuality(recallTier(this.first, R.tiers.length - 1), R.tiers.length - 1);
+  /** Лучшая ступень, до которой «Авто» поднимается само, если сил хватает. */
+  private readonly best = this.power === 'soft' ? R.softTier : isTouch() ? R.lowTier : this.power === 'weak' ? R.mediumTier : R.autoTier;
+  private auto = this.judge(recallTier(this.first, R.tiers.length - 1));
+  private judge(tier: number): AutoQuality { return new AutoQuality(tier, R.tiers.length - 1, this.best, R.lowTier); }
+  private readonly beat = new Pace();
   private warned = false;
   private chosen = '';
   /** Качество, тени, трава и число машин. fresh: игрок сам поменял настройки. */
   private tune3d(fresh: boolean): void {
     const s = this.settings;
-    if (fresh && this.chosen && this.chosen !== s.quality) this.auto = new AutoQuality(this.first, R.tiers.length - 1);
+    if (fresh && this.chosen && this.chosen !== s.quality) this.auto = this.judge(this.first);
     this.chosen = s.quality;
     const tier = s.quality === 'high' ? 0 : s.quality === 'medium' ? R.mediumTier : s.quality === 'low' ? R.lowTier : this.auto.tier;
     this.view.use(tier, s.shadows === 'full', s.grass === 'on');
@@ -948,6 +951,7 @@ export class Game {
     s.scale = this.view.resolutionScale;
     if (this.hud.statsVisible) this.hud.showStats(s);
     // Две секунды подряд ниже порога: немного снижаем качество. Во время загрузки за меню не судим.
+    s.even = this.settings.quality === 'auto' && this.auto.even;
     const floor = Math.min(CONFIG.render.lowFps, this.settings.fpsLimit * 0.83);
     if (this.settings.quality === 'auto' && !this.paused && !this.intro && !this.probe && this.auto.sample(s.fps, floor)) { this.tune3d(false); rememberTier(this.auto.tier); }
     if (!this.warned && this.auto.beaten && s.fps < 20 && !this.intro) { this.warned = true; this.hud.say('Компьютер не успевает. Закройте другие вкладки, в меню уменьшите число машин', 7000); }

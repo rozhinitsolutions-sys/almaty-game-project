@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { Probe, browserName, report, verdict } from '../src/ui/bench';
 import { powerOf } from '../src/ui/machine';
-import { AutoQuality } from '../src/ui/autoQuality';
+import { AutoQuality, Pace } from '../src/ui/autoQuality';
 import { loadSettings } from '../src/ui/settings';
 import { credits } from '../vite.config';
 
@@ -37,6 +37,51 @@ describe('качество «Авто»', () => {
     live(a, 8, (t) => (t < 4 ? 9 : 18));
     expect(a.tier).toBe(LAST); live(a, 10, () => 18); expect(a.beaten).toBe(true);
   });
+  it('поднимает качество обратно, когда кадров снова хватает, но не выше начального', () => {
+    const a = new AutoQuality(1, LAST);
+    live(a, 30, (t) => [20, 24, 35, 46, 60, 60, 60][t]!);
+    expect(a.tier).toBe(4);
+    live(a, 200, () => 60);
+    expect(a.tier).toBe(1);
+  });
+  it('неудачные пробы всё реже: картинка не мигает', () => {
+    const a = new AutoQuality(4, LAST, 1);
+    let trials = 0, were = a.tier, short = 0;
+    for (let i = 0; i < 2 * 3600; i++) { a.sample(a.tier < 4 ? 40 : 60, 50); if (a.tier < were) trials++; if (a.tier < 4) short++; were = a.tier; }
+    expect(trials).toBeGreaterThan(2); expect(trials).toBeLessThan(14); expect(short / 2).toBeLessThan(60); expect(a.tier).toBeGreaterThanOrEqual(3);
+  });
+  it('поднялось на стоянке, а на ходу не хватило: в следующий раз ждёт дольше', () => {
+    const a = new AutoQuality(4, LAST, 1);
+    let changes = 0, were = a.tier;
+    // Полминуты стоим, полминуты едем, и так час.
+    for (let i = 0; i < 2 * 3600; i++) { a.sample(a.tier < 4 && i % 120 >= 60 ? 42 : 60, 50); if (a.tier !== were) changes++; were = a.tier; }
+    expect(changes).toBeLessThan(40);
+  });
+  it('если полной частоты не добиться, держит ровные 30, а не скачки', () => {
+    const a = new AutoQuality(4, LAST, 2, 4), fps = (t: number): number => { const full = [0, 0, 20, 28, 36, 41, 46][t]!; return a.even ? Math.min(30, full) : full; };
+    live(a, 60, fps);
+    expect(a.even).toBe(true); expect(a.tier).toBeGreaterThanOrEqual(4);
+    // Сил прибавилось: возвращается полная частота.
+    live(a, 900, () => (a.even ? 30 : 60));
+    expect(a.even).toBe(false); expect(a.tier).toBe(2);
+  });
+  it('выбранные игроком 30 кадров ничего не меняют', () => {
+    const a = new AutoQuality(1, LAST);
+    live(a, 120, () => 30, 24.9);
+    expect(a.tier).toBe(1); expect(a.even).toBe(false); expect(a.done).toBe(false);
+  });
+  it('кадры идут ровно на любом экране', () => {
+    for (const [hz, limit, want] of [[60, 60, 60], [60, 30, 30], [75, 60, 75], [90, 60, 90], [120, 60, 60], [120, 30, 30], [144, 60, 72], [50, 30, 25]] as const) {
+      const p = new Pace(), gaps: number[] = []; let last = 0, seed = 7;
+      for (let i = 1; i < hz * 20; i++) {
+        seed = (seed * 16807) % 2147483647; const now = 1000 + (i * 1000) / hz + (seed / 2147483647 - 0.5) * 2;
+        if (p.due(now, limit)) { if (i > hz * 2) gaps.push(now - last); last = now; }
+      }
+      const mean = gaps.reduce((s, g) => s + g, 0) / gaps.length;
+      expect(1000 / mean, `${hz} Гц, ${limit}`).toBeCloseTo(want, 0);
+      expect(Math.max(...gaps) - Math.min(...gaps), `${hz} Гц, ${limit}`).toBeLessThan(4.1);
+    }
+  });
   it('узнаёт слабую видеокарту по названию', () => {
     for (const g of ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))', 'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)', 'llvmpipe (LLVM 15)']) expect(powerOf(g, 8), g).toBe('soft');
     for (const g of ['ANGLE (Intel, Intel(R) UHD Graphics 620 (0x5917) Direct3D11)', 'ANGLE (Intel, Intel(R) HD Graphics 4000 Direct3D11)', 'ANGLE (NVIDIA, NVIDIA GeForce GT 730 Direct3D11)', 'ANGLE (AMD, AMD Radeon R5 Graphics Direct3D11)', 'Mali-G57']) expect(powerOf(g, 8), g).toBe('weak');
@@ -44,7 +89,7 @@ describe('качество «Авто»', () => {
   });
   it('доходит до последней ступени на слабой машине', () => {
     const a = new AutoQuality(1, LAST);
-    live(a, 60, (t) => 10 + t * 5);
+    live(a, 60, (t) => 6 + t * 4);
     expect(a.tier).toBe(LAST);
   });
 });
