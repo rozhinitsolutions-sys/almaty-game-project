@@ -28,6 +28,8 @@ export function outfit(seed: number, fixed?: Body): Outfit {
   const shoes = pick(id === 'tee' || id === 'girl' ? SNEAKERS : SHOES), hair = old ? new THREE.Color(rnd() < 0.7 ? 0x9a9790 : 0x4a4642) : pick(HAIR);
   // Загар: рисунок кожи умножается на оттенок.
   const tan = 0.86 + rnd() * 0.24, skin = new THREE.Color(tan * (old ? 0.84 : 0.94), tan * (0.97 + rnd() * 0.04), tan * (0.98 + rnd() * 0.08));
+  // Рисунок кожи пожилых слишком рыжий.
+  if (old) { skin.g *= woman ? 1.2 : 1.33; skin.b *= woman ? 1.5 : 1.8; }
   const colours = new Float32Array(COLOURS * 4).fill(1);
   // Серая ткань на рисунке средней яркостью 0,4: делим на неё здесь.
   const dye = (c: THREE.Color) => c.multiplyScalar(2.5), white = new THREE.Color(1, 1, 1);

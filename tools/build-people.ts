@@ -8,8 +8,6 @@ import sharp from 'sharp';
 import { BONES, PART, PEOPLE_ATLAS as A, type PeopleMeta } from '../src/world/bones.ts';
 import { packModels, type PackedMesh } from '../src/world/models.ts';
 
-/** Светлая одежда, под мышкой у которой тень мягкая. */
-const SOFT = /female_casualsuit01|male_casualsuit04|double-breasted/;
 const DIR = 'tools/raw/makehuman/', RAW = 'tools/raw/people/';
 const text = (f: string) => gunzipSync(readFileSync(`${DIR}${f}.gz`)).toString('utf8');
 
@@ -48,6 +46,8 @@ const LOOKS: Look[] = [
 ];
 
 type V3 = [number, number, number];
+/** Поза покоя, рад: насколько опущена ключица, рука отведена от отвеса и ладонь повёрнута назад. */
+const DROP = 0.22, OPEN = 0.13, PALM = 0.35;
 const NB = BONES.length, at = (k: string) => BONES.indexOf(k as (typeof BONES)[number]);
 /** Подробная кость MakeHuman → одна из семнадцати. */
 function boneOf(n: string): number {
@@ -72,6 +72,8 @@ interface Piece {
   P: V3[]; uv: [number, number][]; faces: [number, number][][];
   /** Доли семнадцати костей и доли суставов пальцев. */
   W: Float32Array; F: Float32Array;
+  /** Доли ключиц, левой и правой: в игре их нет, нужны, чтобы опустить плечи. */
+  C: Float32Array;
   tex: string; tint?: string; bumps?: string;
   /** Подробность рисунка относительно площади и доля треугольников. */
   fine: number; share: number;
@@ -100,10 +102,10 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     else if (p[0] === 'f' && g === 'body') bodyFaces.push(p.slice(1).map((q) => q.split('/').map((x) => +x - 1) as [number, number]));
   }
   const nv = base.length / 3, FN = 30;
-  const weights = new Float32Array(nv * NB), fingers = new Float32Array(nv * FN);
+  const weights = new Float32Array(nv * NB), fingers = new Float32Array(nv * FN), collar = new Float32Array(nv * 2);
   for (const [n, list] of Object.entries((JSON.parse(text('default_weights.mhw')) as { weights: Record<string, [number, number][]> }).weights)) {
     const b = boneOf(n), f = /^finger(\d)-(\d)\.(L|R)/.exec(n), k = f ? (f[3] === 'L' ? 0 : 15) + (+f[1]! - 1) * 3 + +f[2]! - 1 : -1;
-    for (const [i, w] of list) { weights[i * NB + b]! += w; if (k >= 0) fingers[i * FN + k]! += w; }
+    for (const [i, w] of list) { weights[i * NB + b]! += w; if (k >= 0) fingers[i * FN + k]! += w; if (/^(clavicle|shoulder01)/.test(n)) collar[i * 2 + (n.endsWith('.L') ? 0 : 1)]! += w; }
   }
   const skeleton = JSON.parse(text('default.mhskel')) as { bones: Record<string, { head: string; tail: string }>; joints: Record<string, number[]> };
   const v = Float64Array.from(base);
@@ -116,6 +118,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
   const joint = (n: string): V3 => { const l = skeleton.joints[n]!, o: V3 = [0, 0, 0]; for (const i of l) for (let k = 0; k < 3; k++) o[k]! += P[i]![k]! / l.length; return o; };
   const J = BONES.map((b) => joint(skeleton.bones[JOINT[b]!]!.head));
   const K = Array.from({ length: FN }, (_, k) => joint(skeleton.bones[`finger${(Math.floor((k % 15) / 3)) + 1}-${(k % 3) + 1}.${k < 15 ? 'L' : 'R'}`]!.head));
+  const Cl = ['L', 'R'].map((q) => joint(skeleton.bones[`clavicle.${q}`]!.head));
   const tips = Array.from({ length: 10 }, (_, k) => joint(skeleton.bones[`finger${(k % 5) + 1}-3.${k < 5 ? 'L' : 'R'}`]!.tail));
 
   // Доли костей в исходнике в сумме не дают единицу: без этого рука или нога поворачивалась лишь отчасти и выходила кривой.
@@ -126,11 +129,12 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     full.push(i);
     for (let b = 0; b < NB; b++) weights[i * NB + b]! /= t;
     for (let b = 0; b < FN; b++) fingers[i * FN + b]! /= t;
+    collar[i * 2]! /= t; collar[i * 2 + 1]! /= t;
   }
   for (const i of bare) {
     let best = Infinity, to = full[0]!; const p = P[i]!;
     for (const j of full) { const q = P[j]!, d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2; if (d < best) { best = d; to = j; } }
-    weights.copyWithin(i * NB, to * NB, to * NB + NB); fingers.copyWithin(i * FN, to * FN, to * FN + FN);
+    weights.copyWithin(i * NB, to * NB, to * NB + NB); fingers.copyWithin(i * FN, to * FN, to * FN + FN); collar.copyWithin(i * 2, to * 2, to * 2 + 2);
   }
 
   // Одежда привязана к точкам тела: каждая её точка лежит между тремя точками тела.
@@ -139,7 +143,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     const { meta, arr } = load(name), refs = arr('refs'), w = arr('weights'), off = arr('offsets'), size = arr('faceSizes'), fv = arr('faceVerts'), fu = arr('faceUVs'), uvs = arr('uvs');
     const s = meta.scale.map(([a, b, d], k) => Math.abs(P[a]![k]! - P[b]![k]!) / d);
     for (const i of kind === 'outfit' || kind === 'shoes' ? arr('deleteVerts') : []) gone.add(i);
-    const n = meta.vertexCount, out: V3[] = [], W = new Float32Array(n * NB), F = new Float32Array(n * FN);
+    const n = meta.vertexCount, out: V3[] = [], W = new Float32Array(n * NB), F = new Float32Array(n * FN), C = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       const p: V3 = [0, 1, 2].map((k) => off[i * 3 + k]! * s[k]!) as V3;
       for (let q = 0; q < 3; q++) {
@@ -147,12 +151,13 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
         for (let k = 0; k < 3; k++) p[k]! += P[r]![k]! * t;
         for (let b = 0; b < NB; b++) W[i * NB + b]! += Math.max(0, t) * weights[r * NB + b]!;
         for (let b = 0; b < FN; b++) F[i * FN + b]! += t * fingers[r * FN + b]!;
+        for (let b = 0; b < 2; b++) C[i * 2 + b]! += Math.max(0, t) * collar[r * 2 + b]!;
       }
-      { let t = 0; for (let b = 0; b < NB; b++) t += W[i * NB + b]!; if (t > 0) for (let b = 0; b < NB; b++) W[i * NB + b]! /= t; }
+      { let t = 0; for (let b = 0; b < NB; b++) t += W[i * NB + b]!; if (t > 0) { for (let b = 0; b < NB; b++) W[i * NB + b]! /= t; C[i * 2]! /= t; C[i * 2 + 1]! /= t; } }
       out.push(p);
       // Манжеты держатся предплечья, а не кисти.
       if (kind === 'outfit') for (const q of ['L', 'R']) { W[i * NB + at(`elbow${q}`)]! += W[i * NB + at(`hand${q}`)]!; W[i * NB + at(`hand${q}`)] = 0; F.fill(0, i * FN, i * FN + FN); }
-      if (kind === 'hair' || kind === 'hat' || kind === 'eye' || kind === 'brow') { W.fill(0, i * NB, i * NB + NB); W[i * NB + at('head')] = 1; }
+      if (kind === 'hair' || kind === 'hat' || kind === 'eye' || kind === 'brow') { W.fill(0, i * NB, i * NB + NB); W[i * NB + at('head')] = 1; C.fill(0, i * 2, i * 2 + 2); }
     }
     const faces: Piece['faces'] = [], uv: Piece['uv'] = [];
     for (let i = 0; i < uvs.length; i += 2) uv.push([uvs[i]!, 1 - uvs[i + 1]!]);
@@ -161,7 +166,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     // В этом наборе ботинки нарисованы вместе с одеждой: свои надеваются отдельно.
     if (name === 'outfit_male_casualsuit01') { const own = (f: [number, number][]) => f.every(([, u]) => { const [x, y] = uv[u]!; return (x < 0.31 && y < 0.285) || (x > 0.71 && y < 0.2); }); const left = faces.filter((f) => !own(f)); faces.length = 0; faces.push(...left); }
     const m = meta.material;
-    return { kind, P: out, uv, faces, W, F, tex: m ? strip(m.diffuse) : 'eyes_brown', ...(m?.normal ? { bumps: strip(m.normal) } : {}), fine, share, ...over };
+    return { kind, P: out, uv, faces, W, F, C, tex: m ? strip(m.diffuse) : 'eyes_brown', ...(m?.normal ? { bumps: strip(m.normal) } : {}), fine, share, ...over };
   };
   const pieces: Piece[] = [
     wear(`outfit_${look.outfit}`, 'outfit', 1, 0.36),
@@ -172,7 +177,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     wear('eyelashes_eyelashes01', 'brow', 2.6, 0.02),
     ...(look.hat ? [wear(look.hat, 'hat', 0.9, 0.05)] : []),
   ];
-  pieces.unshift({ kind: 'skin', P, uv: vt, W: weights, F: fingers, tex: look.skin, fine: 1.9, share: 0.36, faces: bodyFaces.filter((f) => f.filter(([i]) => gone.has(i)).length < 2) });
+  pieces.unshift({ kind: 'skin', P, uv: vt, W: weights, F: fingers, C: collar, tex: look.skin, fine: 1.9, share: 0.36, faces: bodyFaces.filter((f) => f.filter(([i]) => gone.has(i)).length < 2) });
 
   // Рукав и полочка сшиты встык из отдельных кусков: края держатся вместе, иначе при движении шов расходится.
   for (const pc of pieces) if (pc.kind === 'outfit') {
@@ -186,7 +191,8 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
       same.forEach((j) => done.add(j));
       if (same.length < 2) continue;
       const mean = Array.from({ length: NB }, (_, b) => same.reduce((t, j) => t + pc.W[j * NB + b]!, 0) / same.length), at0 = [0, 1, 2].map((k) => same.reduce((t, j) => t + pc.P[j]![k]!, 0) / same.length);
-      for (const j of same) { pc.W.set(mean, j * NB); at0.forEach((q, k) => { pc.P[j]![k] = q; }); }
+      const meanC = [0, 1].map((b) => same.reduce((t, j) => t + pc.C[j * 2 + b]!, 0) / same.length);
+      for (const j of same) { pc.W.set(mean, j * NB); pc.C.set(meanC, j * 2); at0.forEach((q, k) => { pc.P[j]![k] = q; }); }
     }
   }
 
@@ -195,18 +201,19 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
   for (const pc of pieces) if (pc.kind === 'shoes') for (const p of pc.P) low = Math.min(low, p[1]);
   for (const f of bodyFaces) for (const [i] of f) high = Math.max(high, P[i]![1]);
   const zc = (J[at('footL')]![2] + J[at('hips')]![2]) / 2;
-  const points = new Set<V3>([...J, ...K, ...tips]);
+  const points = new Set<V3>([...J, ...K, ...tips, ...Cl]);
   for (const pc of pieces) for (const p of pc.P) points.add(p);
   for (const p of points) { p[0] *= 0.1; p[1] = (p[1] - low) * 0.1; p[2] = (p[2] - zc) * 0.1; }
   const H = (high - low) * 0.1;
 
-  /** Поворот вокруг оси через точку: точки тянутся по доле веса, суставы целиком. */
+  /** Поворот вокруг оси через точку на долю угла: точка идёт по дуге, поэтому сустав не раздувается и не сплющивается. Суставы целиком. */
   const turn = (o: V3, ax: V3, a: number, share: (pc: Piece, i: number) => number, rigid: V3[]) => {
-    const c = Math.cos(a), s = Math.sin(a), l = Math.hypot(...ax), [ux, uy, uz] = ax.map((q) => q / l) as V3, [ox, oy, oz] = o;
+    const l = Math.hypot(...ax), [ux, uy, uz] = ax.map((q) => q / l) as V3, [ox, oy, oz] = o;
     const go = (p: V3, w: number) => {
+      const c = Math.cos(a * w), s = Math.sin(a * w);
       const x = p[0] - ox, y = p[1] - oy, z = p[2] - oz, d = (ux * x + uy * y + uz * z) * (1 - c);
       const nx = x * c + (uy * z - uz * y) * s + ux * d, ny = y * c + (uz * x - ux * z) * s + uy * d, nz = z * c + (ux * y - uy * x) * s + uz * d;
-      p[0] += (nx - x) * w; p[1] += (ny - y) * w; p[2] += (nz - z) * w;
+      p[0] = ox + nx; p[1] = oy + ny; p[2] = oz + nz;
     };
     for (const pc of pieces) pc.P.forEach((p, i) => { const w = share(pc, i); if (w > 1e-4) go(p, Math.min(1, w)); });
     for (const p of rigid) go(p, 1);
@@ -226,27 +233,45 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     const ks = [...K.slice(first, first + 15), ...tips.slice(first / 3, first / 3 + 5)];
     align(elbow, sub(hand, elbow), sub(elbow, arm), 0.95, ['elbow', 'hand'], [hand, ...ks]);
     align(hand, sub(K[first + 6]!, hand), sub(hand, elbow), 0.8, ['hand'], ks);
-    // Ладони смотрят на бёдра и чуть назад. Предплечье скручивается постепенно, как у человека.
-    const along = sub(hand, elbow), reach = Math.hypot(...along), root = [...elbow] as V3;
-    turn(root, along, (s === 'L' ? 1 : -1) * 0.22, (pc, i) => {
-      const p = pc.P[i]!, t = Math.min(1, Math.max(0, ((p[0] - root[0]) * along[0] + (p[1] - root[1]) * along[1] + (p[2] - root[2]) * along[2]) / (reach * reach)));
-      return pc.W[i * NB + at(`hand${s}`)]! + pc.W[i * NB + at(`elbow${s}`)]! * t * 0.75;
-    }, ks);
     const o = first, wrist = J[at(`hand${s}`)]!;
     let palm = cross(sub(K[o + 3]!, wrist), sub(K[o + 12]!, wrist));
     if (palm[1] > 0) palm = palm.map((q) => -q) as V3;
     // Растопыренные пальцы сводятся к среднему, большой прижимается к ладони.
     const pn = Math.hypot(...palm), un = palm.map((q) => q / pn) as V3, flat = (d: V3): V3 => { const t = d[0] * un[0] + d[1] * un[1] + d[2] * un[2]; return [d[0] - un[0] * t, d[1] - un[1] * t, d[2] - un[2] * t]; };
     const mid = flat(sub(tips[o / 3 + 2]!, K[o + 6]!));
-    for (const [f, part] of [[1, 0.8], [3, 0.8], [4, 0.8], [0, 0.45]] as const) {
+    for (const [f, part] of [[1, 0.92], [3, 0.92], [4, 0.92], [0, 0.85]] as const) {
       const j = o + f * 3, d = flat(sub(tips[o / 3 + f]!, K[j]!)), c = cross(d, mid), ang = Math.atan2(c[0] * un[0] + c[1] * un[1] + c[2] * un[2], d[0] * mid[0] + d[1] * mid[1] + d[2] * mid[2]) * part;
       turn([...K[j]!], un, ang, (pc, i) => pc.F[i * FN + j]! + pc.F[i * FN + j + 1]! + pc.F[i * FN + j + 2]!, [K[j + 1]!, K[j + 2]!, tips[o / 3 + f]!]);
     }
     for (let f = 0; f < 5; f++) for (let k = 0; k < 3; k++) {
       const j = o + f * 3 + k, next = k < 2 ? K[j + 1]! : tips[o / 3 + f]!, dir = sub(next, K[j]!);
-      const bend = f === 0 ? [0.12, 0.2, 0.25][k]! : [0.2, 0.32, 0.25][k]! * (0.8 + f * 0.12);
+// Спокойная кисть: мизинец согнут сильнее указательного, кончик пальца идёт за средним суставом.
+      const bend = f === 0 ? [0.16, 0.24, 0.3][k]! : [0.26, 0.42, 0.28][k]! * (0.72 + f * 0.15);
       turn([...K[j]!], cross(dir, palm), bend, (pc, i) => { let w = 0; for (let q = k; q < 3; q++) w += pc.F[i * FN + o + f * 3 + q]!; return w; }, [...K.slice(j + 1, o + f * 3 + 3), tips[o / 3 + f]!]);
     }
+    // Руки опускаются: сначала ключица, потом плечо. Поза покоя такая же, как у стоящего человека, и ткань на плечах не дыбится.
+    const q = s === 'L' ? 0 : 1, limb = ['arm', 'elbow', 'hand'].map((n) => at(n + s)), out = s === 'L' ? 1 : -1;
+    const held = (pc: Piece, i: number) => limb.reduce((t, b) => t + pc.W[i * NB + b]!, 0), all = [arm, elbow, hand, ...ks];
+    const spin = (d: V3, a: number): V3 => [d[0] * Math.cos(a) - d[1] * Math.sin(a), d[0] * Math.sin(a) + d[1] * Math.cos(a), d[2]];
+    turn(Cl[q]!, [0, 0, 1], -out * DROP, (pc, i) => held(pc, i) + pc.C[i * 2 + q]!, all);
+    const hang = Math.atan2(Math.abs(elbow[0] - arm[0]), arm[1] - elbow[1]) - OPEN;
+    turn([...arm], [0, 0, 1], -out * hang, held, all.slice(1));
+    // У опущенной руки дельтовидная мышца расслаблена: плечо уже, чем в расставленной позе.
+    for (const pc of pieces) if (pc.kind === 'skin' || pc.kind === 'outfit') for (const p of pc.P) {
+      const dx = p[0] - arm[0], dy = p[1] - arm[1], dz = p[2] - arm[2], k = Math.exp(-(dx * dx + dy * dy + dz * dz) / 0.0095);
+      if (dx * out > 0) p[0] -= dx * 0.24 * k;
+      if (dy > 0) p[1] -= dy * 0.16 * k;
+      p[2] -= dz * 0.1 * k;
+    }
+    // Ладонь смотрит на бедро и чуть назад. Предплечье скручивается постепенно, как у человека.
+    palm = spin(palm, -out * (DROP + hang));
+    const along = sub(hand, elbow), long = Math.hypot(...along), ax = along.map((t) => t / long) as V3, side = (d: V3): V3 => { const t = d[0] * ax[0] + d[1] * ax[1] + d[2] * ax[2]; return [d[0] - ax[0] * t, d[1] - ax[1] * t, d[2] - ax[2] * t]; };
+    const from = side(palm), to = side([-out * Math.cos(PALM), 0, -Math.sin(PALM)]), cr = cross(from, to), twist = Math.atan2(cr[0] * ax[0] + cr[1] * ax[1] + cr[2] * ax[2], from[0] * to[0] + from[1] * to[1] + from[2] * to[2]), root = [...elbow] as V3;
+    turn(root, along, twist, (pc, i) => {
+      const p = pc.P[i]!, t = Math.min(1, Math.max(0, ((p[0] - root[0]) * ax[0] + (p[1] - root[1]) * ax[1] + (p[2] - root[2]) * ax[2]) / long));
+      return pc.W[i * NB + at(`hand${s}`)]! + pc.W[i * NB + at(`elbow${s}`)]! * t * 0.85;
+    }, ks);
+    console.log(look.id, s, 'рука опущена на', (hang * 57.3).toFixed(0), 'скрут', (twist * 57.3).toFixed(0), 'плечи', (arm[0] * 200).toFixed(0), 'см');
   }
 
   // Кожа под тканью уходит вглубь: на сгибах она не проступает наружу.
@@ -256,7 +281,7 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
     const N = new Float32Array(nv * 3), used = new Set<number>();
     for (const f of bodyFaces) { const n = cross(sub(P[f[1]![0]]!, P[f[0]![0]]!), sub(P[f[2]![0]]!, P[f[0]![0]]!)); for (const [i] of f) { used.add(i); for (let k = 0; k < 3; k++) N[i * 3 + k]! += n[k]!; } }
     for (const i of used) {
-      if (skin.W[i * NB + at('head')]! > 0.3) continue;
+      if (skin.W[i * NB + at('head')]! > 0.3 || skin.W[i * NB + at('handL')]! + skin.W[i * NB + at('handR')]! > 0.4) continue;
       const p = P[i]!, l = Math.hypot(N[i * 3]!, N[i * 3 + 1]!, N[i * 3 + 2]!) || 1; let near = 9;
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const q of cell.get(key([p[0] + a * S, p[1] + b * S, p[2] + c * S])) ?? []) near = Math.min(near, Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]));
       if (near < 0.022) for (let k = 0; k < 3; k++) p[k]! -= (N[i * 3 + k]! / l) * 0.011;
@@ -365,9 +390,8 @@ async function buildLook(look: Look): Promise<{ meshes: PackedMesh[]; meta: Peop
           if (i.pc.kind === 'outfit') {
             const v = 1 - u - w, [pa, pb, pc] = [f[0]!, f[k - 1]!, f[k]!].map(([n]) => i.pc.P[n]!) as [V3, V3, V3];
             for (const m of [J[at('armL')]!, J[at('armR')]!]) {
-              const d = Math.hypot(pa[0] * u + pb[0] * w + pc[0] * v - m[0] * 0.85, pa[1] * u + pb[1] * w + pc[1] * v - m[1] + 0.09, pa[2] * u + pb[2] * w + pc[2] * v - m[2]) / 0.1;
-              // У футболки рукав короткий, и густая тень на нём выглядит пятном.
-              if (d < 1) c3 = c3.map((e) => (SOFT.test(look.outfit) ? e * (0.62 + 0.38 * d * d) : Math.min(e, 0.3) * (0.12 + 0.88 * d * d))) as V3;
+              const d = Math.hypot(pa[0] * u + pb[0] * w + pc[0] * v - m[0] * 0.85, pa[1] * u + pb[1] * w + pc[1] * v - m[1] + 0.09, pa[2] * u + pb[2] * w + pc[2] * v - m[2]) / 0.085;
+              if (d < 1) c3 = c3.map((e) => e * (0.6 + 0.4 * d * d)) as V3;
             }
           }
           rgb.set(c3, o * 3); px.push(o);
@@ -441,7 +465,7 @@ export async function buildPeople(): Promise<void> {
   }));
   const bin = gzipSync(packModels(all.flatMap((a) => a.meshes), { bodies: all.map((a) => a.meta) } satisfies PeopleMeta), { level: 9 });
   writeFileSync('public/data/people.bin', bin);
-  const n = all.length, colour = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.rgb))), { raw: { width: A, height: A * n, channels: 3 } }).webp({ quality: 76, effort: 6 }).toFile('public/textures/people.webp');
+  const n = all.length, colour = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.rgb))), { raw: { width: A, height: A * n, channels: 3 } }).webp({ quality: 74, effort: 6 }).toFile('public/textures/people.webp');
   const mask = await sharp(Buffer.concat(all.map((a) => Buffer.from(a.alpha))), { raw: { width: A, height: A * n, channels: 1 } }).webp({ quality: 70, effort: 6 }).toFile('public/textures/people-mask.webp');
   console.log('people.bin', (bin.byteLength / 1024).toFixed(0), 'КБ, рисунки', (colour.size / 1024).toFixed(0), '+', (mask.size / 1024).toFixed(0), 'КБ');
 }

@@ -24,7 +24,7 @@ const cars = unpackModels(await load('cars.bin')), people = unpackModels<PeopleM
 const noise = createNoiseMap(), clock = new Clock(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 9000);
 const day = new Daylight(clock);
 scene.add(createSky(noise), day.light, day.light.target);
-day.light.castShadow = true; day.light.shadow.mapSize.setScalar(2048);
+day.light.castShadow = true; day.light.shadow.mapSize.setScalar(2048); day.light.shadow.normalBias = 0.05;
 Object.assign(day.light.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, far: 80 });
 const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x55565a, roughness: 0.95 }));
 floor.receiveShadow = true;
