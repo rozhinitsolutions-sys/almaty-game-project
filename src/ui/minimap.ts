@@ -206,7 +206,7 @@ export class Minimap {
       if (this.sheets.length !== n || this.newest() !== last) fresh--;
       if (sheet) g.drawImage(sheet, tx * TILE - 0.2, tz * TILE - 0.2, TILE + 0.4, TILE + 0.4);
     }
-    const { rally, missions } = sim, guide = missions?.guide.goal ? missions.guide : sim.guide, party = rally?.on && !up ? rally : null, zone = !party && !up && trials?.active ? trials : null, goal = party ? party.end : zone ? zone.active!.end : guide?.goal && !up ? guide.goal : null, route = party ? party.route : zone ? zone.route : guide?.route;
+    const { rally, missions, calls } = sim, guide = missions?.guide.goal ? missions.guide : calls?.guide.goal ? calls.guide : sim.guide, party = rally?.on && !up ? rally : null, zone = !party && !up && trials?.active ? trials : null, goal = party ? party.end : zone ? zone.active!.end : guide?.goal && !up ? guide.goal : null, route = party ? party.route : zone ? zone.route : guide?.route;
     if (route && route.n > 1 && goal) {
       g.lineJoin = g.lineCap = 'round';
       for (const [w, col] of [[7.5, '#121415'], [4.6, SUN]] as const) {
@@ -222,6 +222,8 @@ export class Minimap {
         g.stroke();
       }
     }
+    // Круг поиска: где-то в нём пропавшие.
+    if (calls?.on && calls.plan.hidden) { const { x, z, r } = calls.area; g.lineWidth = (2.5 * this.dpr) / k; g.strokeStyle = SUN; g.beginPath(); g.arc(x, z, r, 0, Math.PI * 2); g.stroke(); }
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.restore();
     // Обод: гряда гор поворачивается вместе с картой. Юг карты это верх листа с грядой.
@@ -249,6 +251,7 @@ export class Minimap {
       if (rival.on) this.mark(rival.pos.x, rival.pos.z, k, inner, heading, HOT, 6, true);
       if (missions.phase === 'idle' && !party) { const { next } = missions; for (const m of missions.list) if (!m.stars && missions.open(m.i)) this.quest(m.start.x, m.start.z, k, inner, heading, m === next); }
     }
+    if (calls?.on) for (const q of calls.items) if (q.found && !q.done && !q.by) this.mark(q.x, q.z, k, inner, heading, SUN, 5, true);
     if (sim.police?.chasing) this.mark(sim.police.pos.x, sim.police.pos.z, k, inner, heading, HOT, 6, true);
     if (sim.tour?.on && up) this.mark(sim.tour.x, sim.tour.z, k, inner, heading, SUN, 7, true);
     if (sim.airlift?.on) { const h = sim.airlift.haul!.to; this.mark(h.x, h.z, k, inner, heading, SUN, 7, true); }

@@ -18,11 +18,13 @@ export class NavHud {
   private readonly rally: Rally | null; private readonly guide: Guide | null; private readonly trials: Trials | null;
   /** Навигатор миссии: пока она идёт, ведёт он. */
   mission: Guide | null = null;
+  /** Навигатор вызова города. */
+  call: Guide | null = null;
   constructor(rally: Rally | null, guide: Guide | null, trials: Trials | null) { this.rally = rally; this.guide = guide; this.trials = trials; }
   private set(id: string, value: string): void { if (this.text.get(id) !== value) { this.text.set(id, value); $(id).textContent = value; } }
 
   update(driving: boolean): void {
-    const { rally, trials } = this, guide = this.mission?.goal ? this.mission : this.guide, race = rally?.goal ? rally : null, zone = !race && trials?.active ? trials : null, nav = race ?? (zone ? null : guide?.goal ? guide : null), route = zone ? zone.route : nav?.route, live = driving && route !== undefined && route.n > 1;
+    const { rally, trials } = this, guide = this.mission?.goal ? this.mission : this.call?.goal ? this.call : this.guide, race = rally?.goal ? rally : null, zone = !race && trials?.active ? trials : null, nav = race ?? (zone ? null : guide?.goal ? guide : null), route = zone ? zone.route : nav?.route, live = driving && route !== undefined && route.n > 1;
     this.root.classList.toggle('on', live);
     if (!live || !guide) return;
     const s = nav ? nav.turn : route.next, turn = nav?.wrongWay ?? false, left = s ? s.at - route.done : route.left, kind = turn ? 'back' : !s || left > 600 ? 'straight' : Math.abs(s.turn) > 2.5 ? 'back' : s.turn > 0 ? 'left' : 'right';

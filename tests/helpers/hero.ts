@@ -20,7 +20,7 @@ export class Hero {
   time = 0;
   /** Записывать место каждые десять секунд. */
   trace = false;
-  private readonly sim: Simulation; private readonly top: number; private readonly grip: number;
+  readonly sim: Simulation; private readonly top: number; private readonly grip: number;
   private readonly eyes: Pilot;
   private readonly p = { x: 0, z: 0 };
   private back = 0; private stuck = 0; private turn = 1; private close = false; private tick2 = 0; private dodge = 0; private was = '';

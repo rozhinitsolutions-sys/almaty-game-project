@@ -6,6 +6,7 @@ import { Car, emptyInput, type DriveInput } from './car';
 import { Clock } from './clock';
 import { Chute, type DiveInput } from './chute';
 import { Heli } from './heli';
+import { Calls } from './calls';
 import { Missions } from './missions';
 import { Parked } from './parked';
 import { People } from './people';
@@ -67,6 +68,7 @@ export class Simulation {
   readonly quests: Quests | null = null;
   /** Сюжетные миссии. */
   readonly missions: Missions | null = null;
+  readonly calls: Calls | null = null;
   /** Машины, краска и лицензия игрока. */
   readonly career: Career | null = null;
   /** Штрафы и патруль. */
@@ -170,6 +172,7 @@ export class Simulation {
       this.police = new Police(model, this.physics, router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, wallet, seed);
       this.theft = new Theft(this.physics, this.car, this.traffic, this.parkedCars!, this.people, this.career, this.police);
       this.missions = new Missions(model, this.physics, router, this.traffic, this.parkedCars!, this.car, this.stunts, wallet, this.driver, this.police, this.theft, this.friends);
+      this.calls = new Calls(model, router, this.car, this.friends, wallet, this.driver);
       if (this.plane) this.tour = new Tour(model.files.land!.info.airfield.start);
       if (this.air) this.airlift = new Airlift(this.air, router, seed);
     }
@@ -269,6 +272,7 @@ export class Simulation {
     this.police?.after(); this.theft?.after();
     if (street) { bodies?.after(dt); this.parkedCars?.after(); }
     this.missions?.after(this);
+    this.calls?.step(this, (this.missions?.on ?? false) || (this.rally?.on ?? false) || (this.race?.on ?? false));
     this.race?.step(this.inCar && this.leaving <= 0, !(this.police?.chasing ?? false));
     this.rally?.step(this.inCar && this.leaving <= 0);
     this.trials?.step(this.inCar && this.leaving <= 0 && !(this.race?.on ?? false) && !(this.rally?.on ?? false) && !(this.missions?.on ?? false));

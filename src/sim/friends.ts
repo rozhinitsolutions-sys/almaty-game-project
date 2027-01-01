@@ -4,6 +4,7 @@ import { CONFIG, type CarId, type CarSpec } from '../config';
 import { KIND_SPECS } from '../world/kindSpecs';
 import { clamp, wrapAngle } from '../world/math';
 import { RAPIER, type PhysicsWorld } from './physics';
+import { type CallInfo, packCall, parseCall } from './calls';
 import { type MissionInfo, packMission, parseMission } from './missions';
 import { packRally, parseRally, type RallyInfo } from './rally';
 import { makeObstacle, type Obstacle } from './traffic';
@@ -39,6 +40,8 @@ export interface FriendState {
   race: RallyInfo | null;
   /** Миссия, которую он проходит: сам или с друзьями. */
   mission?: MissionInfo | null;
+  /** Вызов города: поле g. */
+  call?: CallInfo | null;
   /** Последние сообщения в чат. */
   notes?: readonly Note[];
 }
@@ -67,7 +70,7 @@ export function parseState(raw: unknown): FriendState | null {
   if (car === null) return null;
   return {
     t: r.t, j: num(r.j, 0, 1e14, 1e14), name: cleanName(r.n), woman: r.h === 1, wear: cleanWear(r.h === 1 ? 'woman' : 'man', r.e), mode, car, paint: Math.floor(num(r.p, 0, 0xffffff, 0x777777)), flags: Math.floor(num(r.f, 0, 63, 0)), pose, body,
-    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y), notes: parseNotes(r.a), mission: r.i === undefined ? null : parseMission(r.i, r.o),
+    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y), notes: parseNotes(r.a), mission: r.i === undefined ? null : parseMission(r.i, r.o), call: parseCall(r.g),
   };
 }
 const short = (a: Float32Array, from: number): number[] => Array.from(a, (v, i) => Math.round(v * (i >= from && i < from + 4 ? 1e4 : 100)) / (i >= from && i < from + 4 ? 1e4 : 100));
@@ -78,6 +81,7 @@ export function packState(s: FriendState): Record<string, unknown> {
   if (s.host) { out.u = s.host; out.d = s.seat; }
   if (s.race) Object.assign(out, packRally(s.race));
   if (s.mission) Object.assign(out, packMission(s.mission));
+  if (s.call) out.g = packCall(s.call);
   if (s.notes?.length) out.a = s.notes;
   if (s.mode !== CAR) out.b = short(s.body, 3);
   return out;

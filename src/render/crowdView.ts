@@ -14,6 +14,7 @@ import { Umbrellas } from './umbrellas';
 export interface Guest { on: boolean; hero: HeroId; kind: 'walk' | 'seat' | 'sky'; x: number; y: number; z: number; yaw: number; gait: number; speed: number; fall: number; air: number; steer: number; readonly seat: Float32Array; readonly sky: SkyStance; sitting: number; wear: number; worn: number; /** Пассажир: руки не на руле. */ calm: boolean }
 const STRIDE = 5, HAND = 10;
 /** Прохожие и герой. */
+const LOST = CONFIG.calls.kinds.lost.items;
 export class CrowdView {
   readonly humans: Humans;
   readonly umbrellas: Umbrellas;
@@ -68,11 +69,12 @@ export class CrowdView {
     this.sim = sim;
     this.feet.frustumCulled = false; this.feet.renderOrder = 1; this.feet.count = 0; this.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const n = sim.people?.list.length ?? 0;
-    this.heroRow = n;
-    this.humans = new Humans(models, n + 1 + CONFIG.online.most, noise, atlas); this.umbrellas = new Umbrellas(n + 1, noise); this.joints = models.meta.bodies;
+    this.heroRow = n; this.lostRow = n + 1 + CONFIG.online.most;
+    this.humans = new Humans(models, n + 1 + CONFIG.online.most + LOST, noise, atlas); this.umbrellas = new Umbrellas(n + 1, noise); this.joints = models.meta.bodies;
     this.prev = new Float32Array(n * STRIDE);
     this.cur = new Float32Array(n * STRIDE).fill(1e9);
     for (let i = 0; i < n; i++) { const o = outfit(i); this.looks.push(o); this.seeds.push(i); this.humans.dress(i, o); }
+    for (let i = 0; i < LOST; i++) { const o = outfit(70 + i * 7); this.lostLooks.push(o); this.humans.dress(this.lostRow + i, o); }
     this.heroLook = this.fit('man', 0);
     this.become('man', 0);
   }
@@ -101,6 +103,20 @@ export class CrowdView {
     this.sitting = this.tall(hero);
   }
   private tall(o: Outfit): number { const b = this.joints[o.body]!; return (b.height - b.joints[0]![1]!) * o.scale * 0.97; }
+  /** Туристы из вызова города: стоят на тротуаре и оглядываются. */
+  private readonly lostLooks: Outfit[] = []; private readonly lostRow: number;
+  private strays(cam: THREE.Vector3): void {
+    const q = this.sim.calls;
+    if (!q?.on || !q.plan.hidden) return;
+    const { s } = this;
+    for (let i = 0; i < LOST && i < q.items.length; i++) {
+      const p = q.items[i]!, d = Math.hypot(p.x - cam.x, p.z - cam.z);
+      if (p.done || p.by || d > 420) continue;
+      s.x = p.x; s.y = p.y; s.z = p.z; s.yaw = p.yaw + Math.PI / 2; s.gait = s.speed = s.fall = s.air = 0; s.look = Math.sin(this.time * 0.7 + i * 2) * 0.9; s.time = this.time; s.seed = 0.3 * i; s.seat = null;
+      this.humans.put(this.lostRow + i, this.lostLooks[i]!.body, this.lostLooks[i]!.scale, s, d < 16 ? 0 : d < 45 ? 1 : 2);
+    }
+    s.look = 0;
+  }
   private company(cam: THREE.Vector3): void {
     const { s, humans } = this;
     for (let i = 0; i < this.guests.length; i++) {
@@ -220,7 +236,7 @@ export class CrowdView {
       // Ранец висит на спине.
       this.back.set(poseMatrices.subarray(24, 36));
     }
-    this.company(cam);
+    this.company(cam); this.strays(cam);
     humans.end(); this.feet.instanceMatrix.needsUpdate = true;
   }
 }

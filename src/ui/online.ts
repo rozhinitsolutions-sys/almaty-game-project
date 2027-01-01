@@ -48,7 +48,7 @@ export class Online {
     this.sim = sim; this.view = view; this.settings = settings; this.say = say; this.visit = visit;
     this.mine = { t: 0, j: this.joined, name: '', woman: false, mode: CAR, car: 'cab', paint: 0, flags: 0, pose: new Float32Array(12), body: new Float32Array(8), said: 0, phrase: 0, best: 0, host: 0, seat: 0, hours: 0, rain: 0, race: null };
     if (sim.rally) sim.rally.me = this.joined;
-    sim.friends.me = this.joined; if (sim.missions) sim.missions.me = this.joined;
+    sim.friends.me = this.joined; if (sim.missions) sim.missions.me = this.joined; if (sim.calls) sim.calls.me = this.joined;
     for (const f of sim.friends.list) {
       const root = document.createElement('div'), name = document.createElement('b'), text = document.createElement('span');
       root.style.setProperty('--c', O.colours[f.slot]!); root.append(text, name); root.hidden = true; $('tags').append(root);
@@ -144,7 +144,7 @@ export class Online {
     else if (sim.mode === 'ride') { const c = sim.host!.car; body.fill(0); body[0] = c.pos.x; body[1] = c.pos.y; body[2] = c.pos.z; body[3] = c.yaw; }
     else { const w = walker; body[0] = w.pos.x; body[1] = w.pos.y; body[2] = w.pos.z; body[3] = w.yaw; body[4] = w.gait; body[5] = w.speed; body[6] = w.fall; body[7] = w.grounded || w.down > 0 ? 0 : 1; }
     s.host = sim.mode === 'ride' ? sim.host!.state.j : 0; s.seat = Math.max(0, sim.pew);
-    s.race = sim.rally?.shared ?? null; s.mission = sim.missions?.shared ?? null;
+    s.race = sim.rally?.shared ?? null; s.mission = sim.missions?.shared ?? null; s.call = sim.calls?.shared ?? null;
     s.best = sim.race?.best?.time ?? 0; s.hours = 0; s.rain = 0; s.t = 0;
     // Стоим на месте — напоминаем о себе раз в секунду, а не пятнадцать.
     const same = JSON.stringify(packState(s));

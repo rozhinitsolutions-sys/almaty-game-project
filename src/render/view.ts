@@ -44,6 +44,7 @@ import { RegionView } from './regionView';
 import { createRenderer, type Backend } from './renderer';
 import { SignalsView } from './signals';
 import { createSky, Daylight } from './sky';
+import { CallView } from './callView';
 import { MissionView } from './missionView';
 import { TrialsView } from './trialsView';
 import { StreetLight } from './streetLight';
@@ -112,6 +113,7 @@ export class View {
   private readonly street: StreetLight | null = null;
   private readonly trials: TrialsView | null = null;
   private readonly missions: MissionView | null = null;
+  private readonly calls: CallView | null = null;
   /** Машина соперника из миссии. */
   private readonly rival: CarView | null = null;
   private rivalled = -1;
@@ -212,6 +214,7 @@ export class View {
     if (sim.rally) { this.rally = new RallyView(sim.rally); scene.add(this.rally.group); }
     if (sim.race) { this.race = new RaceView(sim.race, assets.cars); scene.add(this.race.group); }
     if (sim.trials) { this.trials = new TrialsView(sim.trials); scene.add(this.trials.group); }
+    if (sim.calls) { this.calls = new CallView(sim.calls, noise); scene.add(this.calls.group); }
     if (sim.missions) { this.missions = new MissionView(sim.missions); this.rival = new CarView(sim.missions.rival.car, assets.cars, noise); this.rival.group.visible = false; scene.add(this.missions.group, this.rival.group); }
     this.friends = new FriendsView(sim.friends, assets.cars, noise, this.crowd, { plane: this.plane, heli: this.heli, chute: this.chute }, (g) => renderer.compileAsync(g, this.chase.camera, scene));
     scene.add(this.friends.group);
@@ -466,6 +469,7 @@ export class View {
       if (rival.solid) this.rival.update(alpha, dt, night > 0.25 ? 1 : 0, false, glows, null);
       this.missions!.update(dt, sim.eye.x, sim.eye.z);
     }
+    this.calls?.update(sim.eye.x, sim.eye.z);
     this.rare?.update(alpha, camera.position);
     this.rally?.update();
     this.race?.update(alpha, sim.car.spec.look.shape);

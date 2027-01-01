@@ -17,7 +17,8 @@ import { Input, type Action } from './ui/input';
 import { Minimap } from './ui/minimap';
 import { tenge } from './sim/wallet';
 import { starsFor, type Outcome, type Trial } from './sim/trials';
-import { Story } from './ui/story';
+import { CityCalls } from './ui/cityCalls';
+import { type Stagehand, Story } from './ui/story';
 import { emptyDeal, Panels, type Deal } from './ui/panels';
 import { ShopUi } from './ui/shop';
 import { BenchView, Probe, browserName, report, verdict, type Result, type Scene } from './ui/bench';
@@ -75,6 +76,7 @@ export class Game {
   private readonly map: Minimap | null = null;
   private readonly panels: Panels;
   private readonly story: Story | null = null;
+  private readonly city: CityCalls | null = null;
   private readonly shop: ShopUi | null = null;
   /** Карточка дела рядом: заезд, штраф, салон, облёт. */
   private readonly deal: Deal = emptyDeal();
@@ -139,7 +141,9 @@ export class Game {
     this.records = new Records(sim, this.settings, keep); this.online.records = this.records;
     new TasksUi(sim, (course) => this.solo(course), (t) => { void this.attempt(t); });
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
-    if (sim.missions) this.story = new Story(sim, sim.missions, this.panels, { say: (t, ms) => this.hud.say(t, ms), cheer: (w, k) => this.audio.cheer(w, k), tied: () => this.tied(), move: (p) => this.move(p), fly: () => this.toHeli() });
+    const hand: Stagehand = { say: (t, ms) => this.hud.say(t, ms), cheer: (w, k) => this.audio.cheer(w, k), tied: () => this.tied(), move: (p) => this.move(p), fly: () => this.toHeli() };
+    if (sim.missions) this.story = new Story(sim, sim.missions, this.panels, hand);
+    if (sim.calls) this.city = new CityCalls(sim, sim.calls, hand);
     if (sim.career) this.shop = new ShopUi(sim.career, sim.wallet, () => { sim.wallet.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
     if (this.shop) this.shop.heard = (cue) => feel.play(cue);
     this.stats = { backend: view.backend, fps: 0, frameMs: 0, worstMs: 0, simMs: 0, calls: 0, triangles: 0, scale: 1, tiles: 0, tier: 0 };
@@ -147,7 +151,7 @@ export class Game {
     this.hud.mode(sim.mode);
     const { model } = sim, canvas = document.getElementById('map') as HTMLCanvasElement;
     if (sim.career && model.kind === 'city') {
-      this.wallet = new WalletHud(sim.wallet, sim.driver); this.nav = new NavHud(sim.rally, sim.guide, sim.trials); this.nav.mission = sim.missions?.guide ?? null;
+      this.wallet = new WalletHud(sim.wallet, sim.driver); this.nav = new NavHud(sim.rally, sim.guide, sim.trials); this.nav.mission = sim.missions?.guide ?? null; this.nav.call = sim.calls?.guide ?? null;
       if (sim.stunts) this.combo = new ComboHud(sim.stunts, (what, k) => this.audio.cheer(what, k));
       this.map = new Minimap(canvas, sim, model); this.view.panel.map = canvas;
       canvas.hidden = false;
@@ -563,6 +567,7 @@ export class Game {
     if (tale !== undefined && (tale?.kind !== 'mission' || sim.missions!.phase !== 'idle')) return tale;
     const party = this.party(say);
     if (party !== undefined) return party;
+    if (police?.phase !== 'stop' && race?.phase !== 'done') { const call = this.city?.deal(say); if (call !== undefined) return call; }
     if (police?.phase === 'stop') { const poor = sim.wallet.money < police.fine; return say('police', 'Патруль', poor ? 'Денег не хватает: возьмут, сколько есть. Уедете — штраф вырастет.' : 'Заплатите, и вы свободны. Уедете — штраф вырастет.', tenge(police.fine), poor ? 'Отдать, что есть' : 'Заплатить'); }
     if (race?.phase === 'done' && race.result) {
       const r = race.result, medal = MEDALS[r.medal]!;
@@ -633,6 +638,7 @@ export class Game {
     if (sim.race?.on) { if (a === 'no') sim.race.stop('Заезд закончен'); return true; }
     if (sim.airlift?.on && sim.mode === 'heli') { if (a === 'no') sim.airlift.stop('Рейс отменён'); return true; }
     if (!d) return false;
+    if (d.kind === 'call') { this.city!.decide(a); return true; }
     if (d.kind === 'trial') { this.after(a); return true; }
     if (d.kind === 'airlift' && a === 'more') { sim.airlift!.another(); return true; }
     if (d.kind === 'result') { if (a === 'yes' || a === 'more') void this.invite(sim.race!.result!.time); return true; }
@@ -664,7 +670,7 @@ export class Game {
   private errands(): void {
     const { sim, hud, panels } = this, { race, police, tour, guide } = sim;
     if (!sim.career) return;
-    this.contest(); this.story?.update(this.lapse);
+    this.contest(); this.story?.update(this.lapse); this.city?.update(this.lapse, Date.now() / 1000);
     panels.show(this.business());
     const { rally, quests, driver, trials } = sim;
     if (driver.news.length && performance.now() > this.toldUntil) { hud.say(driver.news.shift()!, 5000); this.audio.cheer('level'); this.toldUntil = performance.now() + 5000; }
@@ -718,7 +724,7 @@ export class Game {
       if (lift.result) { const r = lift.result; lift.result = null; hud.say(`${r.late ? 'Опоздали, но груз на месте' : 'Груз на месте'}: +${tenge(r.pay)}${r.soft ? ', посадка мягкая' : ''}`, 5000); }
     }
     if (tour) {
-      hud.goal(this.story?.goal ? this.story.goal : lift?.on ? this.haulage() : tour.on && sim.mode === 'plane' ? `${tour.title}, ${(Math.hypot(tour.x - sim.player.x, tour.z - sim.player.z) / 1000).toFixed(1).replace('.', ',')} км` : '');
+      hud.goal(this.story?.goal ? this.story.goal : this.city?.goal ? this.city.goal : lift?.on ? this.haulage() : tour.on && sim.mode === 'plane' ? `${tour.title}, ${(Math.hypot(tour.x - sim.player.x, tour.z - sim.player.z) / 1000).toFixed(1).replace('.', ',')} км` : '');
       if (tour.passed) { hud.say(`${tour.passed}: есть`, 2600); tour.passed = ''; }
       if (tour.broken) { hud.say('Облёт прерван', 3000); tour.broken = false; }
       if (sim.tourPaid) { sim.tourPaid = false; hud.say('Облёт закончен, деньги в кошельке', 5000); }
