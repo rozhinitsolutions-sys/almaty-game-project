@@ -10,13 +10,13 @@ import { loadTestCity } from './helpers/city';
 const S = CONFIG.shop;
 let sim: Simulation;
 const input = emptyInput();
-beforeAll(async () => { await initPhysics(); sim = new Simulation(await loadTestCity(true, null, true)); sim.onFoot = false; sim.taxi!.setOpen(false); }, 60000);
+beforeAll(async () => { await initPhysics(); sim = new Simulation(await loadTestCity(true, null, true)); sim.onFoot = false; }, 60000);
 const run = (sec: number) => { for (let i = 0; i < sec * 60; i++) sim.step(input); };
 const put = async (x: number, z: number, yaw: number) => { await (sim.model as City).ensure(x, z, 200); sim.physics.stream(x, z); sim.car.teleport({ x, z, yaw, y: sim.model.heightAt(x, z) }); run(0.5); };
 
 describe('автосалон, лицензия и навигатор', () => {
   it('машины меняются на месте бесплатно, покраска и лицензия за деньги', async () => {
-    const { career, taxi, car } = sim, { purse } = taxi!;
+    const { career, wallet: purse, car } = sim;
     expect(sim.atShop()).toBe(false);
     await put(SHOP.stop.x, SHOP.stop.z, 1.57);
     expect(sim.atShop()).toBe(true);

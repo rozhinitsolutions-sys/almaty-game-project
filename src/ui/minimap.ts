@@ -173,14 +173,15 @@ export class Minimap {
 
   /** heading: куда смотрит камера. */
   update(heading: number, dt: number): void {
-    const { g, sim } = this, taxi = sim.taxi!, p = sim.player, { mode } = sim, { region } = this.city, up = mode === 'plane' || mode === 'heli' || mode === 'fall';
+    const { g, sim } = this, p = sim.player, { mode } = sim, { region } = this.city, up = mode === 'plane' || mode === 'heli' || mode === 'fall';
     this.frame++;
+    const { trials } = sim, version = (trials?.version ?? 0) * 2 + (sim.guide?.goal ? 1 : 0);
     const want = up ? M.air.low + Math.min(1, sim.height / 900) * (M.air.high - M.air.low) : sim.inCar || sim.mode === 'ride' ? Math.min(1, (sim.host?.car ?? sim.car).speed / 26) * (M.far - M.near) + M.near : M.near;
     this.zoom += (want - this.zoom) * Math.min(1, dt * (up ? 1.6 : 0.8));
     // Через кадр: на глаз не отличить, а работы вдвое меньше.
     if (this.frame & 1 && this.drawnX < 1e8) return;
-    if (Math.abs(p.x - this.drawnX) + Math.abs(p.z - this.drawnZ) < 0.05 && Math.abs(heading - this.drawnA) < 0.002 && this.drawnV === taxi.version && !sim.friends.count && this.frame % 30) return;
-    this.drawnX = p.x; this.drawnZ = p.z; this.drawnA = heading; this.drawnV = taxi.version;
+    if (Math.abs(p.x - this.drawnX) + Math.abs(p.z - this.drawnZ) < 0.05 && Math.abs(heading - this.drawnA) < 0.002 && this.drawnV === version && !sim.friends.count && this.frame % 30) return;
+    this.drawnX = p.x; this.drawnZ = p.z; this.drawnA = heading; this.drawnV = version;
     this.resize();
     const px = this.canvas.width, c = px / 2, inner = c - (M.rim + 1) * this.dpr, k = inner / this.zoom;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -205,8 +206,8 @@ export class Minimap {
       if (this.sheets.length !== n || this.newest() !== last) fresh--;
       if (sheet) g.drawImage(sheet, tx * TILE - 0.2, tz * TILE - 0.2, TILE + 0.4, TILE + 0.4);
     }
-    const { guide, rally } = sim, party = rally?.on && !up ? rally : null, goal = party ? party.end : guide?.goal && !taxi.target && !up ? guide.goal : null, route = party ? party.route : goal ? guide!.route : taxi.route;
-    if (route.n > 1 && (taxi.target || goal)) {
+    const { guide, rally } = sim, party = rally?.on && !up ? rally : null, zone = !party && !up && trials?.active ? trials : null, goal = party ? party.end : zone ? zone.active!.end : guide?.goal && !up ? guide.goal : null, route = party ? party.route : zone ? zone.route : guide?.route;
+    if (route && route.n > 1 && goal) {
       g.lineJoin = g.lineCap = 'round';
       for (const [w, col] of [[7.5, '#121415'], [4.6, SUN]] as const) {
         g.lineWidth = (w * this.dpr) / k; g.strokeStyle = col;
@@ -231,7 +232,7 @@ export class Minimap {
     const tx = c + to.right * (inner - 17 * this.dpr), ty = c - to.up * (inner - 13 * this.dpr);
     g.font = `600 ${13 * this.dpr}px "Avenir Next", "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     g.lineWidth = 3.5 * this.dpr; g.strokeStyle = '#121415'; g.strokeText('выше', tx, ty); g.fillStyle = INK; g.fillText('выше', tx, ty);
-    if (taxi.hailer) this.mark(taxi.hailer.from.px, taxi.hailer.from.pz, k, inner, heading, INK, 4.6, false);
+    if (trials && !up && !party) for (const t of trials.list) if (t.stars < 3) this.star(t.gate.x, t.gate.z, k, inner, heading, t.stars);
     const { heli } = sim, { pad } = CONFIG.heli;
     if (mode === 'heli') this.mark(pad.x, pad.z, k, inner, heading, INK, 5, true);
     else if (heli) this.mark(heli.pos.x, heli.pos.z, k, inner, heading, INK, 5, false);
@@ -245,8 +246,6 @@ export class Minimap {
     if (sim.police?.chasing) this.mark(sim.police.pos.x, sim.police.pos.z, k, inner, heading, HOT, 6, true);
     if (sim.tour?.on && up) this.mark(sim.tour.x, sim.tour.z, k, inner, heading, SUN, 7, true);
     if (sim.airlift?.on) { const h = sim.airlift.haul!.to; this.mark(h.x, h.z, k, inner, heading, SUN, 7, true); }
-    const t = up ? null : taxi.target;
-    if (t) this.mark(taxi.phase === 'ride' ? t.x : t.px, taxi.phase === 'ride' ? t.z : t.pz, k, inner, heading, SUN, 7, true);
     // Игрок: стрелка всегда в центре.
     const yaw = mode === 'foot' ? sim.walker.yaw : sim.craft ? sim.craft.yaw : mode === 'fall' ? sim.chute!.yaw : mode === 'cabin' ? heading : mode === 'ride' ? sim.host!.car.yaw : sim.car.yaw, z = 7.5 * this.dpr;
     g.save(); g.translate(c, c); g.rotate(-(yaw - heading));
@@ -260,6 +259,16 @@ export class Minimap {
   private newest(): number { let n = 0; for (const s of this.sheets) n = n * 31 + s.key; return n; }
 
   /** Метка на плане. edge: за краем прижимается к ободу. */
+  /** Испытание: звезда, залитая настолько, сколько уже взято. */
+  private star(x: number, z: number, k: number, inner: number, heading: number, have: number): void {
+    const { g, dpr, to } = this, c = this.canvas.width / 2;
+    onPlan(x - this.drawnX, z - this.drawnZ, heading, to);
+    const mx = to.right * k, my = -to.up * k, r = 7.5 * dpr;
+    if (Math.hypot(mx, my) > inner - r) return;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5, q = i % 2 ? r * 0.46 : r; g.lineTo(c + mx + Math.sin(a) * q, c + my - Math.cos(a) * q); }
+    g.closePath(); g.lineJoin = 'round'; g.lineWidth = 2.4 * dpr; g.strokeStyle = '#121415'; g.stroke(); g.fillStyle = have ? '#b9bcbd' : SUN; g.fill();
+  }
   private mark(x: number, z: number, k: number, inner: number, heading: number, color: string, size: number, edge: boolean): void {
     const { g, dpr } = this, { to } = this, c = this.canvas.width / 2;
     onPlan(x - this.drawnX, z - this.drawnZ, heading, to);

@@ -7,7 +7,7 @@ import type { Car } from './car';
 
 const STEP = CONFIG.sim.step;
 /** Куда можно попросить дорогу из меню. */
-export interface Place { id: string; title: string; x: number; z: number }
+export interface Place { id: string; title: string; x: number; z: number; /** С какой стороны подъехать. */ yaw?: number }
 const PLACES = (start: { x: number; z: number }): Place[] => [
   { id: 'medeu', title: 'Медеу, старт заезда', x: start.x, z: start.z },
   { id: 'shymbulak', title: 'Шымбулак, стоянка наверху', x: 11110, z: 14796 },
@@ -21,7 +21,7 @@ const PLACES = (start: { x: number; z: number }): Place[] => [
   { id: 'shop', title: 'Автосалон «Алатау»', x: SHOP.stop.x, z: SHOP.stop.z },
 ];
 
-/** Навигатор: ведёт к выбранному месту, пока нет пассажира. */
+/** Навигатор: ведёт к выбранному месту или к воротам испытания. */
 export class Guide {
   goal: Place | null = null;
   readonly route = new Route();
@@ -52,7 +52,7 @@ export class Guide {
 
   private aim(): boolean {
     const { router, car, here, there, goal } = this, { core } = router, real = (e: { a: number; b: number }) => core[e.a] === 1 && core[e.b] === 1;
-    if (!goal || !router.snap(car.pos.x, car.pos.z, car.yaw, here, real) || !router.snap(goal.x, goal.z, null, there, real)) return false;
+    if (!goal || !router.snap(car.pos.x, car.pos.z, car.yaw, here, real) || !router.snap(goal.x, goal.z, goal.yaw ?? null, there, real)) return false;
     return router.find(here, there, this.route);
   }
 

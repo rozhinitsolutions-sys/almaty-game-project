@@ -20,5 +20,3 @@ export function doorsOf(c: CarShape): CarDoor[] {
   }
   return out;
 }
-/** Какая дверь у этого места: сзади, если она есть. */
-export const rowAt = (c: CarShape, z: number): number => { const n = c.doors.length - 1; for (let i = 0; i < n; i++) if (z <= c.doors[i]![1] && z >= c.doors[i + 1]![1]) return i; return n - 1; };

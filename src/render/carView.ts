@@ -10,7 +10,7 @@ import { Cockpit, type Panel } from './cockpit';
 import type { Glows } from './glow';
 import { showParts } from './showcar';
 import { SHOW } from '../world/showcar';
-import { doorsOf, rowAt } from '../world/carDoors';
+import { doorsOf } from '../world/carDoors';
 import type { F, V3 } from './light';
 import type { StreetLight } from './streetLight';
 
@@ -200,12 +200,12 @@ export class CarView {
     this.shift(out, -(g.boundingBox!.min.x + g.boundingBox!.max.x) - 2 * this.suit.driver.position.x);
   }
   private shift(m: Float32Array, x: number): void { m[3]! += m[0]! * x; m[7]! += m[4]! * x; m[11]! += m[8]! * x; }
-  /** Дверь: side 1 слева, open 0..1. Пассажирская важнее; своя хлопает, когда водитель выходит или садится. */
-  door(side: number, open: number, empty: boolean, dt: number): void {
+  /** Дверь водителя хлопает, когда он выходит или садится. */
+  door(empty: boolean, dt: number): void {
     const { gate, suit } = this, { shape, leaf } = suit;
     if (empty !== this.away) { this.away = empty; this.pulse = this.clock0 ? 0 : 9; }
     this.clock0 = true; this.pulse += dt;
-    const t = this.pulse, own = Math.max(0, Math.min(1, t / 0.18, (0.95 - t) / 0.35)), k = open > 0 ? open : own, row = open > 0 ? rowAt(shape, this.car.spec.look.seat[2]) : 0, at = open > 0 ? side : 1;
+    const t = this.pulse, k = Math.max(0, Math.min(1, t / 0.18, (0.95 - t) / 0.35)), row = 0, at = 1;
     if (suit.doors) {
       const [hx, hz] = SHOW.hinge;
       suit.doors.forEach((d, i) => { const w = i ? -1 : 1, a = w === at ? w * -1.05 * k * k * (3 - 2 * k) : 0, s = Math.sin(a), c = Math.cos(a), x = w * hx; d.rotation.y = a; d.position.set(x - (c * x + s * hz), 0, hz - (c * hz - s * x)); });

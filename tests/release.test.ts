@@ -112,7 +112,7 @@ describe('настройки', () => {
       box.set('almaty.settings.v1', JSON.stringify({ [name!]: name === 'fpsLimit' ? Number(value) : value }));
       expect(String((loadSettings() as unknown as Record<string, unknown>)[name!]), name).toBe(value);
     }
-    expect(names.size).toBe(15);
+    expect(names.size).toBe(14);
   });
 });
 

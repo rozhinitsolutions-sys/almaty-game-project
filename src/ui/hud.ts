@@ -136,17 +136,16 @@ export class Hud {
   /** Название станции появляется на несколько секунд. */
   station(name: string): void { const el = $('radio'); el.textContent = name; el.classList.add('on'); clearTimeout(this.radioTimer); this.radioTimer = window.setTimeout(() => el.classList.remove('on'), 5000); }
 
-  /** Убирает подсказку: она была про прошлое дело. */
-  private comboText = ''; private gasShown = -2;
-  /** Занос за деньги и баллон закиси: gas 0…1, −1 — баллона нет. */
-  combo(text: string, gas: number, burning: boolean): void {
-    if (text !== this.comboText) { this.comboText = text; const e = document.getElementById('combo')!; e.classList.toggle('on', text !== ''); if (text) e.textContent = text; }
+  private gasShown = -2;
+  /** Баллон закиси: gas 0…1, −1 — баллона нет. */
+  nitro(gas: number, burning: boolean): void {
     const g = gas < 0 ? -1 : Math.round(gas * 60) + (burning ? 1000 : 0);
     if (g === this.gasShown) return;
     this.gasShown = g;
     const bar = document.getElementById('nitro')!;
     bar.hidden = gas < 0; bar.classList.toggle('burning', burning); (bar.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, gas)})`;
   }
+  /** Убирает подсказку: она была про прошлое дело. */
   hush(): void { this.note.classList.remove('on'); clearTimeout(this.noteTimer); }
 
   showStreet(name: string): void {

@@ -75,7 +75,7 @@ export class FriendsView {
         if (seen) {
           b.car.color(s.paint);
           b.car.update(alpha, dt, !inside || s.flags & DARK ? 0 : s.flags & HIGH ? 2 : night > 0.25 ? 1 : 0, !inside, glows, light);
-          b.car.door(-1, 0, !inside, dt);
+          b.car.door(!inside, dt);
         }
       }
       if (f.riding) { this.lift(b, -1); continue; }

@@ -1,7 +1,7 @@
 import type { Cue } from '../audio/cues';
 
 /** Кнопки, которые куда-то ведут: в игру, к месту, в заезд. */
-const GO = '#start-play, #start-fresh, #start-again, #places button, #to-plane, #to-heli, #restart, #menu-cars button, #tasks-race button, #to-bench, #online-race, #online-taxi';
+const GO = '#start-play, #start-fresh, #start-again, #places button, #to-plane, #to-heli, #restart, #menu-cars button, #tasks-race button, #tasks-trials button, #to-bench, #online-race';
 const BACK = '#resume, #help-close, #credits-close, #bench-close, #shop-close';
 /** Управление на стекле телефона молчит: там жмут без остановки. Покупку в салоне озвучивает сам салон. */
 const QUIET = '#touch, #shop button:not(#shop-close)';

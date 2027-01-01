@@ -11,10 +11,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c3d3df; col
 body:is([data-mode="walk"], [data-mode="cabin"]) :is(#dash .line, #dash .track, #radio) { display: none; }
 #hints li, body[data-mode] #hints .extra { display: none; }
 body[data-mode="walk"] #hints .walk:not(.extra), body[data-mode="drive"] #hints .drive:not(.extra), body[data-mode="plane"] #hints .plane, body[data-mode="heli"] #hints .heli, body[data-mode="fall"] #hints .fall, body[data-mode="cabin"] #hints .cabin, body[data-mode="ride"] #hints .ride { display: list-item; }
-/* В воздухе вместо передачи и заказов: высота, подъём, рычаг газа. */
+/* В воздухе вместо передачи: высота, подъём, рычаг газа. */
 #dash .line.air, #dash .plane-only, #warn { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#dash .air) { display: flex; }
-body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#gear, #taxi, #turn, #speech, #radio) { display: none; }
+body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#gear, #wallet, #turn, #radio) { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"]) #dash .plane-only, body:is([data-mode="plane"], [data-mode="heli"]) #warn { display: block; }
 body[data-mode="fall"] #dash .track { display: none; }
 body[data-mode="ride"] :is(#gear, #dash .track, #turn, #radio) { display: none; }
@@ -46,79 +46,15 @@ kbd { display: inline-block; min-width: 26px; margin-right: 4px; padding: 1px 7p
 #note { position: fixed; top: 112px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 16px; border-radius: 8px; background: var(--glass); opacity: 0; transition: opacity .25s; pointer-events: none; }
 #note.on { opacity: 1; }
 
-/* Такси: кошелёк и карточка заказа справа сверху. */
-#taxi { position: fixed; right: 28px; top: 22px; width: 292px; text-shadow: 0 1px 8px #0009; }
+/* Справа сверху: деньги и уровень водителя. */
+#wallet { position: fixed; right: 28px; top: 22px; width: 292px; text-shadow: 0 1px 8px #0009; }
 #purse { display: grid; justify-items: end; margin: 0; pointer-events: none; }
 #money { font-size: 30px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; }
-#rating { font-size: 15px; }
-#gain { position: absolute; right: 100%; margin: 6px 14px 0 0; font-size: 20px; font-weight: 700; white-space: nowrap; color: var(--sun); opacity: 0; transform: translateX(10px); transition: opacity .25s, transform .25s; }
+#rank { font-size: 15px; }
+#purse > i { width: 150px; height: 3px; margin-top: 5px; border-radius: 3px; background: #0006; overflow: hidden; }
+#rank-bar { display: block; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: right; transition: transform .4s; }
+#gain { position: absolute; right: calc(100% - 100px); margin: 6px 0 0; font-size: 20px; font-weight: 700; white-space: nowrap; color: var(--sun); opacity: 0; transform: translateX(10px); transition: opacity .25s, transform .25s; }
 #gain.on { opacity: 1; transform: none; }
-/* Телефон таксиста. Свой вид: тёмный экран, солнце для главного, бирюза для линии. */
-#phone { margin-top: 12px; padding: 12px; border-radius: 18px; background: var(--glass); text-shadow: none; }
-#phone header { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 8px; }
-#phone header b { font-size: 19px; letter-spacing: -.01em; }
-#ph-online { min-height: 28px; padding: 0 4px; background: none; color: var(--ink); font-size: 14px; font-weight: 600; }
-#ph-online[aria-pressed="true"] { background: none; color: var(--ink); }
-#ph-idle { display: grid; grid-template-columns: 18px 1fr; gap: 2px 12px; align-items: center; padding: 4px 6px 6px; }
-#ph-idle i { grid-row: span 2; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--ink); border-right-color: transparent; animation: seek 1.4s linear infinite; }
-#ph-idle.off i { animation: none; border-color: var(--mute); }
-#ph-idle p { margin: 0; font-size: 16px; line-height: 1.3; }
-#ph-idle #ph-day { font-size: 14px; color: var(--mute); }
-@keyframes seek { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { #ph-idle i { animation: none; } }
-#job { padding: 0 12px 6px; border-radius: 10px; background: none; overflow: hidden; }
-#job-bar { margin: 0 -12px; height: 4px; background: #ffffff1f; }
-#job-bar i, #mood i { display: block; height: 100%; background: var(--sun); transform-origin: left; }
-#job-bar i.hot, #mood i.hot { background: var(--hot); }
-#job h2 { margin: 8px 0 6px; font-size: 17px; line-height: 1.2; }
-#job[data-phase="offer"] h2 { display: none; }
-#job-map { display: block; width: calc(100% + 24px); height: 104px; margin: 0 -12px 10px; }
-#job-client { display: grid; grid-template-columns: 40px 1fr; gap: 0 10px; align-items: center; margin-bottom: 6px; }
-#job-face { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 19px; font-weight: 700; }
-#job-who { margin: 0; font-size: 16px; line-height: 1.25; }
-#job-fame { margin: 0; font-size: 14px; color: var(--mute); font-variant-numeric: tabular-nums; }
-#job[data-phase="done"] #job-face { display: none; }
-#job[data-phase="done"] #job-client { grid-template-columns: 1fr; }
-#job-way { margin: 0 0 6px; }
-#job-way div { display: grid; grid-template-columns: 58px 1fr; gap: 10px; padding: 2px 0; font-size: 16px; line-height: 1.3; }
-#job-way dt { color: var(--mute); font-size: 14px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-#job-way dd { margin: 0; }
-#job-price { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 700; color: var(--sun); font-variant-numeric: tabular-nums; }
-#job-price b { font-weight: 700; }
-#job-price span { display: block; font-size: 14px; font-weight: 400; color: var(--mute); }
-#job:is([data-phase="ride"], [data-phase="pickup"], [data-phase="boarding"]) #job-price { font-size: 20px; }
-#job[data-phase="done"] #job-price { font-size: 22px; }
-#job-raise { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
-#job-raise button { min-height: 34px; padding: 0 2px; border-radius: 10px; background: transparent; border: 1.5px solid var(--line); font-size: 15px; font-variant-numeric: tabular-nums; }
-#job-raise button[aria-pressed="true"] { border-color: var(--ink); font-weight: 700; }
-#job-feed { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #ffffff1f; }
-#job-feed button { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 8px; background: var(--lift); font-size: 14px; text-align: left; }
-#job-feed span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#job-feed b { white-space: nowrap; font-variant-numeric: tabular-nums; }
-#phone [hidden] { display: none; }
-#ph-money, #ph-me, #phone nav { display: none; }
-#phone.open nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 8px; }
-#phone nav button { min-height: 38px; padding: 0; background: transparent; font-size: 14px; color: var(--mute); }
-#phone nav button[aria-pressed="true"] { background: var(--lift); color: var(--ink); font-weight: 600; }
-#phone[data-tab="money"] #ph-money, #phone[data-tab="me"] #ph-me { display: block; padding: 6px; }
-#phone:not([data-tab="orders"]) :is(#job, #ph-idle) { display: none; }
-#ph-money p, #ph-me p { margin: 0; font-size: 14px; color: var(--mute); }
-#ph-sum, #ph-stars { display: block; font-size: 38px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-#ph-rides { margin: 12px 0 0; padding: 0; list-style: none; }
-#ph-rides li { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid #ffffff1a; font-size: 14px; }
-#ph-rides span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ph-rides b { white-space: nowrap; font-variant-numeric: tabular-nums; }
-#ph-facts { margin: 12px 0; }
-#ph-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #ffffff1a; font-size: 15px; }
-#ph-facts dd { margin: 0; font-weight: 600; white-space: nowrap; }
-body:is([data-mode="walk"], [data-mode="ride"]) #phone:has(#job[hidden]) { display: none; }
-#mood { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 10px; margin-top: 8px; font-size: 14px; color: var(--mute); }
-#mood div { height: 6px; border-radius: 3px; background: #ffffff1f; overflow: hidden; }
-#mood i.good { background: var(--ink); }
-#job-keys { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 8px; }
-#job-yes { background: var(--sun) !important; color: #2a1c00; font-weight: 700; }
-#job-keys button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; text-align: left; background: var(--lift); font-size: 16px; }
-#job-keys.wait button { opacity: .55; }
 #turn { position: fixed; top: 22px; left: 50%; transform: translate(-50%, -12px); display: flex; align-items: center; gap: 12px; padding: 8px 18px 8px 10px; border-radius: 14px; background: var(--glass); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; }
 #turn.on { opacity: 1; transform: translate(-50%, 0); }
 #turn svg { width: 44px; height: 44px; flex: none; }
@@ -128,15 +64,8 @@ body:is([data-mode="walk"], [data-mode="ride"]) #phone:has(#job[hidden]) { displ
 #turn span { font-size: 16px; line-height: 1.25; }
 #turn span:empty { display: none; }
 #map { position: fixed; left: 10px; bottom: 26px; width: 232px; height: 232px; pointer-events: none; }
-#speech { position: fixed; left: 50%; bottom: 118px; transform: translateX(-50%); width: max-content; max-width: clamp(260px, calc(100vw - 540px), 620px); margin: 0; font-size: 20px; line-height: 1.3; text-align: center; text-wrap: balance; text-shadow: 0 0 3px #000, 0 1px 10px #000c; opacity: 0; transition: opacity .2s; pointer-events: none; }
-#speech.on { opacity: 1; }
-#speech b { margin-right: 8px; }
-@media (max-width: 980px) { #taxi { right: 16px; width: 252px; } #speech { left: calc(50% + 110px); bottom: 248px; max-width: calc(100vw - 300px); } #hints { left: 252px; right: 16px; bottom: 150px; transform: none; font-size: 14px; } #prompt { left: calc(50% + 110px); bottom: 248px; } }
+@media (max-width: 980px) { #wallet { right: 16px; width: 252px; } #hints { left: 252px; right: 16px; bottom: 150px; transform: none; font-size: 14px; } #prompt { left: calc(50% + 110px); bottom: 248px; } }
 @media (max-height: 600px) { #map { transform: scale(.82); transform-origin: left bottom; } }
-@media (max-height: 940px) { #job-map { height: 84px; object-fit: cover; } #job-feed button:nth-child(n+3) { display: none; } }
-@media (max-height: 820px) { #job-map { height: 72px; object-fit: contain; background: #232627; } #job-feed button:nth-child(n+2) { display: none; } #job-keys button { min-height: 32px; } }
-@media (max-height: 770px) { #job-map { height: 46px; } #job-feed { display: none; } }
-@media (max-height: 700px) { #job-map, #job-feed { display: none !important; } #job-way div { padding: 0; } #job { padding-top: 0; } #job-client { margin-top: 8px; } }
 
 #wipe-note { margin: 10px 0 0; color: var(--hot); font-size: 15px; }
 #menu { width: min(940px, 100%); max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: var(--panel); color: var(--ink); }
@@ -205,10 +134,10 @@ button:active:not(:disabled) { scale: .96; transition-duration: .04s; }
 #osm { z-index: 6; }
 @media (max-height: 820px) { #start h1 { font-size: 84px; } #start-lead { margin: 8px 0 18px; } #start-body { bottom: 48px; } }
 @media (max-height: 640px) { #start h1 { font-size: 64px; } #start-lead { margin: 8px 0 14px; font-size: 17px; } #start-body { bottom: 40px; } #start-menu { gap: 6px; } }
-body:is(.intro, .bench) :is(#dash, #taxi, #deal, #race, #goal, #turn, #map, #speech, #prompt, #hints, #note) { display: none; }
+body:is(.intro, .bench) :is(#dash, #wallet, #deal, #race, #combo, #goal, #turn, #map, #prompt, #hints, #note) { display: none; }
 
 /* За меню остаётся только город. */
-body:has(#menu[open], #help[open]) :is(#dash, #taxi, #deal, #race, #goal, #turn, #map, #speech, #prompt, #hints, #party, #talk, #tags, #touch) { visibility: hidden; }
+body:has(#menu[open], #help[open]) :is(#dash, #wallet, #deal, #race, #combo, #goal, #turn, #map, #prompt, #hints, #party, #talk, #tags, #touch) { visibility: hidden; }
 #menu[open] { display: grid; grid-template-columns: 232px minmax(0, 1fr); overflow: hidden; }
 #menu nav { display: flex; flex-direction: column; align-items: stretch; padding: 44px 0 32px 40px; }
 #menu nav [role="tablist"] { display: grid; margin: 26px 0 auto; }
@@ -262,10 +191,9 @@ body:has(#menu[open], #help[open]) :is(#dash, #taxi, #deal, #race, #goal, #turn,
 #fine { margin: 4px 0 0; justify-self: end; text-align: right; font-size: 16px; font-weight: 600; color: var(--hot); }
 #fine.chased { color: var(--hot); }
 
-/* Дело рядом: заезд, салон, патруль, облёт. Занимает место карточки заказа. */
+/* Дело рядом: заезд, салон, патруль, облёт. Место под кошельком. */
 #deal { position: fixed; right: 28px; top: 112px; width: 292px; padding: 14px 16px; border-radius: 14px; background: var(--glass); }
 #deal[hidden], #deal button[hidden], #deal p[hidden] { display: none; }
-body.dealing #phone { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"]) #deal { top: 22px; }
 #deal h2 { margin: 0; font-size: 20px; line-height: 1.2; }
 #deal-text { margin: 4px 0 0; font-size: 15px; line-height: 1.4; color: var(--mute); white-space: pre-line; }
@@ -282,9 +210,9 @@ body:is([data-mode="plane"], [data-mode="heli"]) #deal { top: 22px; }
 #race-gap.hot { color: var(--hot); }
 #race-drift { grid-column: 1 / -1; font-size: 16px; min-height: 1.4em; }
 #race-bar { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--sun); transform-origin: left; }
-body.racing :is(#turn, #phone) { display: none; }
-body.racing.rally #turn { display: flex; top: 146px; }
-body.racing.rally #note { top: 236px; }
+body.racing :is(#turn) { display: none; }
+body.racing:is(.rally, .zone) #turn { display: flex; top: 118px; }
+body.racing:is(.rally, .zone) #note { top: 192px; }
 #goal { position: fixed; top: 22px; left: 50%; transform: translateX(-50%); margin: 0; padding: 8px 18px; border-radius: 12px; background: var(--glass); font-size: 18px; font-weight: 600; pointer-events: none; }
 #goal:empty { display: none; }
 #radio { margin: 0 0 4px; font-size: 15px; opacity: 0; transition: opacity .4s; white-space: nowrap; }
@@ -317,7 +245,7 @@ body.racing.rally #note { top: 236px; }
 /* На снегу белые цифры теряются: под ними тёмная подложка. */
 body[data-season="winter"] #dash::before, body[data-season="winter"] #purse::before { content: ""; position: absolute; inset: -14px -20px; z-index: -1; border-radius: 16px; background: #0b0c0c80; }
 body[data-season="winter"] #purse { position: relative; }
-body.racing #hints { display: none; }
+body:is(.racing, .dealing) #hints { display: none; }
 body:has(#fine:not([hidden])) #deal { top: 140px; }
 
 #credits p { max-width: 70ch; margin: 0 0 10px; font-size: 15px; user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }
@@ -330,8 +258,29 @@ body:has(#fine:not([hidden])) #deal { top: 140px; }
 #bench-copy { background: var(--sun); color: #2a1c00; }
 
 /* Дрифт, закись, доработки, ссылка другу */
-#combo { position: fixed; left: 50%; top: 22%; transform: translateX(-50%) scale(.9); margin: 0; font-size: 30px; font-weight: 800; color: var(--sun); text-shadow: 0 2px 12px #000b; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; }
-#combo.on { opacity: 1; transform: translateX(-50%); }
+#combo { position: fixed; left: 50%; top: 104px; transform: translate(-50%, -8px); display: grid; justify-items: center; text-align: center; text-shadow: 0 0 3px #000b, 0 2px 14px #000b; font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; }
+#combo.on { opacity: 1; transform: translate(-50%, 0); }
+#combo p { display: flex; align-items: baseline; gap: 14px; margin: 0; }
+#combo-score { font-size: 46px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
+#combo-mult { font-size: 34px; line-height: 1; font-weight: 800; color: var(--sun); }
+#combo-mult:empty { display: none; }
+#combo-what { margin-top: 5px; font-size: 18px; font-weight: 600; white-space: nowrap; }
+#combo > i { width: 190px; height: 4px; margin-top: 8px; border-radius: 4px; background: #0007; overflow: hidden; }
+#combo-bar { display: block; height: 100%; background: var(--sun); transform-origin: left; }
+#combo:is(.paid, .burnt) > i { display: none; }
+#combo.paid #combo-score { color: var(--sun); }
+#combo.burnt { color: var(--hot); }
+#combo .pop { animation: pop .22s ease-out; }
+@keyframes pop { from { transform: scale(1.45); } }
+@media (prefers-reduced-motion: reduce) { #combo .pop { animation: none; } }
+body:has(#combo.on) #note { top: 218px; }
+body.racing:is(.rally, .zone) #combo { top: 192px; }
+body.zone:has(#combo.on) #note { top: 306px; }
+body.dealing:not(.touch) #note { max-width: calc(100vw - 690px); }
+body.touch #combo { top: 64px; transform: translate(-50%, 0) scale(.66); transform-origin: top; }
+body.touch.racing:is(.rally, .zone) #combo { top: 126px; }
+body.touch:has(#combo.on) #note { top: 136px; }
+body.touch.zone:has(#combo.on) #note { top: 196px; }
 #nitro { width: 100%; height: 3px; margin-top: 7px; border-radius: 3px; background: #0006; overflow: hidden; }
 #nitro i { display: block; height: 100%; background: var(--ink); transform-origin: left; }
 #nitro.burning i { background: var(--sun); }
@@ -349,7 +298,7 @@ body:not([data-mode="drive"]) #nitro { display: none; }
 body.touch { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 body.touch #view { touch-action: none; }
 body.touch:not(.intro, .bench) #touch { display: block; }
-body.touch :is(#hints, #job-keys kbd, .keys-col kbd, #prompt kbd) { display: none !important; }
+body.touch :is(#hints, .keys-col kbd, #prompt kbd) { display: none !important; }
 #touch :is(button, #touch-stick) { touch-action: none; }
 #touch-stick { position: fixed; z-index: 3; left: calc(18px + env(safe-area-inset-left)); bottom: calc(18px + env(safe-area-inset-bottom)); width: 136px; height: 136px; border-radius: 50%; background: var(--glass); border: 2px solid #ffffff59; }
 #touch-stick i { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: #f7f7f4d9; }
@@ -365,10 +314,7 @@ body.touch #prompt { left: 50%; right: auto; bottom: 120px; pointer-events: auto
 /* В полёте низ занят скоростью и высотой */
 body.touch:is([data-mode="plane"], [data-mode="heli"]) #prompt { left: calc(158px + env(safe-area-inset-left)); bottom: auto; top: 112px; transform: none; font-size: 16px; }
 body.touch #prompt:not(.on) { pointer-events: none; }
-body.touch #taxi { right: calc(12px + env(safe-area-inset-right)); top: 10px; width: 236px; transform-origin: right top; }
-body.touch :is(#job-map, #job-feed, #job-client, #ph-day, #phone nav) { display: none !important; }
-body.touch #phone { padding: 6px 8px; border-radius: 16px; margin-top: 4px; }
-body.touch #phone:has(#job[hidden]) { display: none; }
+body.touch #wallet { right: calc(12px + env(safe-area-inset-right)); top: 10px; width: 236px; transform-origin: right top; }
 body.touch #deal { right: calc(12px + env(safe-area-inset-right)); top: 54px; width: 236px; }
 body.touch #osm { bottom: 2px; left: calc(170px + env(safe-area-inset-left)); font-size: 11px; }
 body.touch :is(#touch, #map, #dash) { transition: none; }
@@ -392,9 +338,8 @@ body.touch :is(#touch, #map, #dash) { transition: none; }
   
   body:not(.touch) #map { transform: scale(.76); transform-origin: left bottom; }
   body:not(.touch) #dash { right: 16px; transform: scale(.82); transform-origin: right bottom; }
-  body:not(.touch) #taxi { right: 10px; width: 224px; }
+  body:not(.touch) #wallet { right: 10px; width: 224px; }
   body:not(.touch) #prompt { left: 50%; bottom: 262px; }
-  #ph-day { display: none; }
 }
 
 /* Друзья по сети: имена над ними, строка сверху, фразы, список в меню. */
@@ -433,21 +378,21 @@ body.touch #talk kbd { display: none; }
 @media (max-height: 760px) { #start-lead { display: none; } }
 @media (max-height: 640px) { #start-body { max-height: calc(100vh - 56px); overflow: auto; padding: 0 4px 4px; margin-left: -4px; } }
 body.online #hints .net { display: revert; }
-#talk[data-kind="race"] button:not(.course), #talk[data-kind="ride"] button:not(.fare), #talk:not([data-kind="race"]) .course, #talk:not([data-kind="ride"]) .fare { display: none; }
+#talk[data-kind="race"] button:not(.course), #talk:not([data-kind="race"]) .course { display: none; }
 #talk .cup { border-top: 1px solid #ffffff2b; border-radius: 0; }
 #talk .course { min-height: 50px; }
 #talk small { display: block; font-size: 14px; opacity: .75; }
 #online-race { margin-top: 10px; }
-body.rally #race { min-width: 290px; }
+body:is(.rally, .zone) #race { min-width: 290px; }
 body.touch.racing #party { display: none; }
-body.touch.rally #race { top: 10px; min-width: 210px; padding: 4px 14px 8px; }
-body.touch.rally #race-time { font-size: 28px; }
-body.touch.rally #race-gap { font-size: 18px; }
-body.touch.rally #race-drift { font-size: 13px; }
-body.touch.racing.rally #turn { top: 76px; padding: 4px 12px 4px 6px; }
-body.touch.rally #turn svg { width: 30px; height: 30px; }
-body.touch.rally #turn b { font-size: 17px; }
-body.touch.rally #turn span { font-size: 13px; }
+body.touch:is(.rally, .zone) #race { top: 10px; min-width: 210px; padding: 4px 14px 8px; }
+body.touch:is(.rally, .zone) #race-time { font-size: 28px; }
+body.touch:is(.rally, .zone) #race-gap { font-size: 18px; }
+body.touch:is(.rally, .zone) #race-drift { font-size: 13px; }
+body.touch.racing:is(.rally, .zone) #turn { top: 76px; padding: 4px 12px 4px 6px; }
+body.touch:is(.rally, .zone) #turn svg { width: 30px; height: 30px; }
+body.touch:is(.rally, .zone) #turn b { font-size: 17px; }
+body.touch:is(.rally, .zone) #turn span { font-size: 13px; }
 /* На низком экране список выбора длиннее экрана: главная кнопка стоит отдельно справа. */
 @media (max-height: 520px) {
   #start-play { position: fixed; right: 24px; bottom: 24px; z-index: 2; }
@@ -461,7 +406,6 @@ body.touch.rally #turn span { font-size: 13px; }
 }
 /* За рулём карта меньше: за ней левое зеркало. */
 body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
-body.cockpit #ph-day { display: none; }
 
 #tasks-day { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 #tasks-day li { display: grid; grid-template-columns: 1fr auto; gap: 3px 16px; padding: 10px 0 12px; font-size: 17px; line-height: 1.3; }
@@ -470,7 +414,10 @@ body.cockpit #ph-day { display: none; }
 #tasks-day small { grid-column: 1 / -1; font-size: 14px; opacity: .85; }
 #tasks-day i { grid-column: 1 / -1; height: 3px; margin-top: 5px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), #ffffff24 0); }
 #tasks-note, #tasks-spots { margin: 10px 0 0; font-size: 15px; line-height: 1.4; }
-#tasks-race { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+#tasks-trials, #tasks-race { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+#tasks-trials button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
+#tasks-trials b { font-size: 16px; letter-spacing: 1px; }
+#tasks-trials small { grid-column: 1 / -1; font-size: 13.5px; font-weight: 400; opacity: .85; }
 #tasks-race button { display: grid; gap: 2px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
 #tasks-race small { font-size: 13.5px; font-weight: 400; opacity: .85; }
 #board-tracks button { min-height: 40px; font-size: 15px; }

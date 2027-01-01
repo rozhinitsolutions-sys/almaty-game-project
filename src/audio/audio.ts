@@ -1,7 +1,6 @@
 import { CONFIG } from '../config';
 import { CAR, HORN } from '../sim/friends';
 import type { Simulation } from '../sim/simulation';
-import type { Chime } from '../sim/taxi';
 import { clamp, smoothstep } from '../world/math';
 import { renderCue, type Cue } from './cues';
 import { Radio } from './radio';
@@ -185,7 +184,7 @@ export class GameAudio {
 
   update(sim: Simulation, heading: number, dt: number): void {
     const { ctx } = this, { car } = sim, inside = sim.inCar;
-    if (!ctx) { car.impact = this.squeak = this.crash = this.jerk = this.bang = 0; if (sim.taxi) sim.taxi.chime = ''; if (sim.race) sim.race.chime = ''; if (sim.rally) sim.rally.chime = ''; return; }
+    if (!ctx) { car.impact = this.squeak = this.crash = this.jerk = this.bang = 0; if (sim.race) sim.race.chime = ''; if (sim.rally) sim.rally.chime = ''; return; }
     const now = ctx.currentTime;
     const set = (p: AudioParam, v: number, tau = 0.03) => p.setTargetAtTime(v, now, tau);
     set(this.master.gain, this.paused ? 0 : A.master * this.volume, 0.08);
@@ -223,7 +222,6 @@ export class GameAudio {
     }
     car.impact = 0;
     this.sky(ctx, sim);
-    if (sim.taxi?.chime) { this.chime(ctx, sim.taxi.chime); sim.taxi.chime = ''; }
     this.tuner!.update(this.paused || !inside ? 0 : this.station, this.radio * A.radio);
     this.chase(ctx, sim, heading);
     const race = sim.rally?.chime ? sim.rally : sim.race;
@@ -281,13 +279,15 @@ export class GameAudio {
     this.squeak = this.crash = this.jerk = this.bang = 0;
   }
 
-  /** Звонок заказа, согласие, дверь, оплата и отказ. */
-  private chime(ctx: AudioContext, what: Exclude<Chime, ''>): void {
-    const p = A.chime;
-    if (what === 'door') { this.tick(ctx, 0.55, 260, 0.13); this.tick(ctx, 0.22, 1500, 0.05); return; }
-    if (what === 'ring') { for (const t of [0, 0.62]) for (const [i, f] of [784, 988, 1175].entries()) this.note(ctx, t + i * 0.11, f, 0.16, p * 0.8); return; }
-    if (what === 'deal') { this.note(ctx, 0, 660, 0.12, p); this.note(ctx, 0.1, 880, 0.24, p); return; }
-    if (what === 'fail') { this.note(ctx, 0, 392, 0.18, p * 0.9); this.note(ctx, 0.16, 294, 0.34, p * 0.9); return; }
+  /** Игровые события: монеты, звезда, новый уровень, трюк (чем выше множитель, тем выше нота), сгоревшая серия, ворота. */
+  cheer(what: 'coins' | 'star' | 'level' | 'trick' | 'burn' | 'gate', k = 1): void {
+    const { ctx } = this, p = A.chime;
+    if (!ctx || this.paused) return;
+    if (what === 'trick') { const f = 392 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21][Math.min(9, k - 1)]! / 12); this.note(ctx, 0, f, 0.1, p * 0.55); this.note(ctx, 0.05, f * 1.5, 0.16, p * 0.4); return; }
+    if (what === 'star') { for (let i = 0; i < k; i++) this.note(ctx, i * 0.17, [784, 988, 1319][i]!, 0.34, p); return; }
+    if (what === 'level') { for (const [i, f] of [523, 659, 784, 1047].entries()) this.note(ctx, i * 0.09, f, 0.4, p); return; }
+    if (what === 'burn') { this.note(ctx, 0, 330, 0.16, p * 0.8); this.note(ctx, 0.12, 233, 0.34, p * 0.8); return; }
+    if (what === 'gate') { this.note(ctx, 0, 880, 0.12, p * 0.8); this.note(ctx, 0.07, 1175, 0.22, p * 0.8); return; }
     // Монеты: короткие высокие ноты вразнобой и ясный конец.
     for (let i = 0; i < 5; i++) this.note(ctx, i * 0.055 + Math.random() * 0.02, 2100 + Math.random() * 1500, 0.09, p * 0.35);
     this.note(ctx, 0.3, 1047, 0.16, p); this.note(ctx, 0.42, 1319, 0.42, p);

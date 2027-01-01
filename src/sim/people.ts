@@ -32,12 +32,6 @@ export class Person {
   look = 0;
   /** Кто это: по номеру выбирают внешность. У прохожих он постоянный. */
   seed: number;
-  /** Пассажир: ходит, куда скажет такси, а не по тротуарам. */
-  held = false;
-  /** 0..1: поднятая рука у обочины. */
-  hail = 0;
-  /** Сидит в машине игрока. */
-  seat = false;
   /** Следующая дорожка, выбранная заранее: по ней решается, ждать ли у перехода. */
   next = -1;
   constructor(id: number) { this.id = this.seed = id; }
@@ -71,9 +65,9 @@ export class People implements Crowd {
   constructor(net: Net, traffic: Traffic, height: (x: number, z: number) => number, kerb: number, seed = 5) {
     this.net = net; this.traffic = traffic; this.height = height; this.kerb = kerb;
     this.rnd = makeRandom(seed);
-    for (let i = 0; i < C.pool + C.clients; i++) this.list.push(new Person(i));
+    for (let i = 0; i < C.pool; i++) this.list.push(new Person(i));
     this.head = new Int32Array(net.walkPaths.length).fill(-1);
-    this.link = new Int32Array(C.pool + C.clients).fill(-1);
+    this.link = new Int32Array(C.pool).fill(-1);
     this.wants = new Float32Array(net.walkPaths.length);
     this.open = new Float32Array(net.walkPaths.length);
     this.closed = new Float32Array(net.walkPaths.length);
@@ -93,15 +87,14 @@ export class People implements Crowd {
   update(dt: number, eye: Viewer, car: Obstacle, patrol: Obstacle | null = null): void {
     this.head.fill(-1);
     for (let i = 0; i < this.wants.length; i++) if (this.wants[i]! > 0) this.wants[i] = Math.max(0, this.wants[i]! - dt * 4);
-    for (const p of this.list) if (p.on && !p.held && p.state <= STAND) { this.link[p.id] = this.head[p.walk]!; this.head[p.walk] = p.id; }
+    for (const p of this.list) if (p.on && p.state <= STAND) { this.link[p.id] = this.head[p.walk]!; this.head[p.walk] = p.id; }
     this.populate(dt, eye);
     const carSpeed = car.on ? Math.hypot(car.vx, car.vz) : 0;
     for (const p of this.list) {
-      if (!p.on || p.seat) continue;
+      if (!p.on) continue;
       if (car.on) this.meetCar(p, car, carSpeed);
       if (patrol?.on) { const { hits, scared } = this; this.meetCar(p, patrol, Math.hypot(patrol.vx, patrol.vz)); this.hits = hits; this.scared = scared; }
       // Пассажира ведёт такси, но от машины он отпрыгивает сам.
-      if (p.held) { if (p.state >= DODGE) this.tumble(p, dt); continue; }
       if (p.state === WALK || p.state === WAIT || p.state === STAND) this.stroll(p, dt, car, carSpeed);
       else this.tumble(p, dt);
       const w = this.net.data.walks[p.walk]!;
@@ -238,7 +231,7 @@ export class People implements Crowd {
   hear(x: number, z: number, dx: number, dz: number): void {
     const H = CONFIG.honk;
     for (const p of this.list) {
-      if (!p.on || p.held || p.seat || p.state >= DODGE) continue;
+      if (!p.on || p.state >= DODGE) continue;
       const ax = p.x - x, az = p.z - z, along = ax * dx + az * dz, side = ax * dz - az * dx;
       if (along < 0 || along > H.reach || Math.abs(side) > H.wide) continue;
       const k = (side >= 0 ? 1 : -1) * C.run;
@@ -283,11 +276,11 @@ export class People implements Crowd {
   }
 
   /** Видит ли кто-нибудь это место. */
-  witness(x: number, z: number, r: number): boolean { for (const p of this.list) if (p.on && !p.seat && p.state !== FALLEN && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; return false; }
+  witness(x: number, z: number, r: number): boolean { for (const p of this.list) if (p.on && p.state !== FALLEN && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) return true; return false; }
   /** Водитель, которого высадили: появляется у двери и бежит к ближайшему тротуару. cx, cz: его машина. */
   flee(x: number, z: number, cx: number, cz: number): Person | null {
     let who: Person | null = null, far = 0;
-    for (let i = 0; i < C.pool; i++) { const p = this.list[i]!; if (!p.on) { who = p; break; } const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (!p.held && d > far) { far = d; who = p; } }
+    for (let i = 0; i < C.pool; i++) { const p = this.list[i]!; if (!p.on) { who = p; break; } const d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d > far) { far = d; who = p; } }
     if (!who) return null;
     const { walkPaths } = this.net, ax = x - cx, az = z - cz;
     let best = 60 * 60, walk = -1, tx = x + ax * 8, tz = z + az * 8;
@@ -303,7 +296,7 @@ export class People implements Crowd {
     });
     if (walk < 0) return null;
     const p = who, d = Math.hypot(tx - x, tz - z) || 1;
-    p.on = true; p.seat = p.held = false; p.hail = p.fall = p.air = p.gait = 0; p.walk = walk; p.next = -1; p.dir = 1;
+    p.on = true; p.fall = p.air = p.gait = 0; p.walk = walk; p.next = -1; p.dir = 1;
     p.x = x; p.z = z; p.y = this.height(x, z);
     p.state = DODGE; p.t = Math.min(12, d / C.run); p.vx = ((tx - x) / d) * C.run; p.vz = ((tz - z) / d) * C.run; p.yaw = Math.atan2(p.vx, p.vz);
     return p;
@@ -314,10 +307,10 @@ export class People implements Crowd {
     const { list } = this;
     for (let i = 0; i < list.length; i++) {
       const a = list[i]!;
-      if (!a.on || a.seat || a.state > STAND) continue;
+      if (!a.on || a.state > STAND) continue;
       for (let k = i + 1; k < list.length; k++) {
         const b = list[k]!;
-        if (!b.on || b.seat || b.state > STAND) continue;
+        if (!b.on || b.state > STAND) continue;
         const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
         if (d2 > 0.42 || d2 < 1e-6) continue;
         const d = Math.sqrt(d2), m = ((0.65 - d) / d) * Math.min(1, dt * 5) * 0.5;
@@ -328,7 +321,7 @@ export class People implements Crowd {
   /** Игрок пешком раздвигает прохожих. */
   makeRoom(x: number, z: number, r: number): void {
     for (const p of this.list) {
-      if (!p.on || p.seat || p.state > STAND) continue;
+      if (!p.on || p.state > STAND) continue;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
       if (d < r && d > 1e-3) { const m = (r - d) / d; p.x += dx * m; p.z += dz * m; }
     }
@@ -340,7 +333,7 @@ export class People implements Crowd {
     // Последнее место занимает севший вертолёт.
     const { obstacles } = this.traffic, last = obstacles.length - 1;
     for (const p of this.list) {
-      if (!p.on || p.seat || p.state < DODGE || n >= last) continue;
+      if (!p.on || p.state < DODGE || n >= last) continue;
       const o = obstacles[n++]!;
       o.on = true; o.x = p.x; o.z = p.z; o.hx = 0.35; o.hz = p.state === DODGE ? 0.35 : 0.8; o.yaw = p.fallYaw; o.vx = o.vz = 0;
     }
@@ -361,7 +354,7 @@ export class People implements Crowd {
       }
       let live = 0;
       for (const p of this.list) {
-        if (!p.on || p.held) continue;
+        if (!p.on) continue;
         live++;
         const d = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2;
         if (d > (C.radius + 25) ** 2 || (live > this.target + 3 && d > 50 ** 2 && !this.sees(p.x, p.z, eye))) { p.on = false; live--; }
@@ -370,7 +363,7 @@ export class People implements Crowd {
     if ((this.spawnTimer -= dt) > 0) return;
     this.spawnTimer = 0.08;
     let live = 0;
-    for (const p of this.list) if (p.on && !p.held) live++;
+    for (const p of this.list) if (p.on) live++;
     if (live < this.target) this.trySpawn(eye, false);
   }
   /** На широких пешеходных улицах, таких как Арбат, людей больше. */
@@ -409,21 +402,5 @@ export class People implements Crowd {
     p.yaw = Math.atan2(this.p.tx * p.dir, this.p.tz * p.dir);
   }
 
-  /** Пассажир на обочине. null, если все места для пассажиров заняты. */
-  hire(seed: number, x: number, y: number, z: number, yaw: number): Person | null {
-    const p = this.list.find((q) => !q.on && q.id >= C.pool);
-    if (!p) return null;
-    p.on = p.held = true; p.seat = false; p.seed = seed; p.state = STAND; p.t = 0; p.next = -1; p.v = p.hail = p.fall = p.air = p.gait = p.look = 0;
-    p.x = x; p.y = y; p.z = z; p.yaw = yaw;
-    return p;
-  }
-  /** Поездка кончилась: дальше человек идёт по тротуару, как все. */
-  release(p: Person, walk: number): void {
-    p.held = p.seat = false; p.hail = 0;
-    if (walk < 0) { p.on = false; return; }
-    p.walk = walk; p.pace = 1.1 + this.rnd() * 0.5; p.off = this.rnd() * 1.4 - 0.7; p.dir = this.rnd() < 0.5 ? 1 : -1;
-    if (p.state <= STAND) this.resume(p);
-  }
-
-  clear(x: number, z: number, r: number): void { for (const p of this.list) if (p.on && !p.held && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) p.on = false; }
+  clear(x: number, z: number, r: number): void { for (const p of this.list) if (p.on && (p.x - x) ** 2 + (p.z - z) ** 2 < r * r) p.on = false; }
 }

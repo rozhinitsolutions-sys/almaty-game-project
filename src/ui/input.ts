@@ -4,10 +4,10 @@ import { emptyFly, type FlyInput } from '../sim/plane';
 import type { Mode } from '../sim/simulation';
 import { emptyWalk, type WalkInput } from '../sim/walker';
 
-export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'raise' | 'other' | 'phone' | 'lights' | 'talk';
+export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'lights' | 'talk';
 import type { Held } from './touch';
 
-const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Digit4: 'raise', Digit5: 'other', Numpad4: 'raise', Numpad5: 'other', KeyP: 'phone', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
+const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
 const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyT', 'KeyH']);
 const PAD_ACTIONS: readonly (readonly [number, Action])[] = [[3, 'door'], [1, 'recover'], [2, 'camera'], [9, 'menu'], [12, 'yes'], [15, 'more'], [13, 'no'], [14, 'radio']];
 
@@ -154,7 +154,7 @@ export class Input {
       this.lookY += axis(3) * dt * 1.6;
       for (const [button, action] of PAD_ACTIONS) {
         const now = held(button);
-        // В самолёте крестовина управляет шасси и закрылками, а не заказами.
+        // В самолёте крестовина управляет шасси и закрылками, а не карточкой.
         if (now && !this.padDown.get(button)) this.onAction(this.mode !== 'plane' ? action : button === 12 ? 'gear' : button === 13 ? 'flaps' : action);
         this.padDown.set(button, now);
       }

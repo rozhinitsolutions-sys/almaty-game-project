@@ -26,7 +26,7 @@ describe('возможности машины', () => {
     expect(tuned(stock, stockTune())).toBe(stock);
     const { sim, input, step } = await ready(), run = async () => { sim.restart({ x: -328, y: sim.model.heightAt(-328, 2248), z: 2248, yaw: sim.car.yaw }); sim.walker.leave(); sim.mode = 'car'; await step(30); input.throttle = 1; await step(300); const v = sim.car.vx; input.throttle = 0; return v; };
     const before = await run();
-    sim.taxi!.purse.money = 200_000;
+    sim.wallet.money = 200_000;
     for (let i = 0; i < 3; i++) expect(sim.career!.upgrade('engine')).toBe('ok');
     expect(sim.career!.upgrade('engine')).toBe('have');
     expect(await run()).toBeGreaterThan(before * 1.06);
@@ -35,32 +35,22 @@ describe('возможности машины', () => {
   it('закись даёт рывок, пустеет и наполняется', async () => {
     const { sim, input, step } = await ready(), s = sim.stunts!;
     input.throttle = 1; input.boost = true; await step(30); expect(s.burning).toBe(false);
-    sim.taxi!.purse.money = 50_000; expect(sim.career!.upgrade('nitro')).toBe('ok');
+    sim.wallet.money = 50_000; expect(sim.career!.upgrade('nitro')).toBe('ok');
     await step(40); expect(s.burning).toBe(true); const v = sim.car.vx; await step(60); expect(sim.car.vx).toBeGreaterThan(v + 4);
     await step(120); expect(s.burning).toBe(false); expect(s.gas).toBeLessThan(0.2);
     input.boost = false; input.throttle = 0; input.brake = 0; await step(600); expect(s.gas).toBeGreaterThan(0.2);
   }, 60_000);
 
-  it('занос приносит деньги, а удар их отнимает', async () => {
-    const { sim, step } = await ready(), s = sim.stunts!, { purse } = sim.taxi!, slide = (n: number) => { for (let i = 0; i < n; i++) s.step(false, 0, true, true); };
-    const fake = { grounded: true, driftAngle: 0.6, vx: 14, speed: 15, impact: 0, throttle: 1, reversing: false, push: 0 };
-    Object.assign(s, { car: fake });
-    const had = purse.money; slide(180); expect(s.chain).toBeGreaterThan(60);
-    fake.driftAngle = 0; slide(70); expect(s.prize?.money).toBeGreaterThan(100); expect(purse.money).toBe(had + s.prize!.money);
-    fake.driftAngle = 0.6; slide(180); fake.impact = 5; slide(1); expect(s.chain).toBe(0); expect(s.broken).toBe(true); expect(purse.money).toBe(had + s.prize!.money);
-    void step;
-  }, 60_000);
-
   it('от гудка пешеход уходит с дороги', async () => {
     const { sim } = await ready(), people = sim.people!, p = people.list[0]!;
-    Object.assign(p, { on: true, x: 0, z: 8, state: 0, held: false, seat: false });
+    Object.assign(p, { on: true, x: 0, z: 8, state: 0 });
     const before = people.scared; people.hear(0, 0, 0, 1);
     expect(people.scared).toBeGreaterThan(before); expect(Math.abs(p.vx)).toBeGreaterThan(1);
   }, 60_000);
 
   it('доработки сохраняются, старое сохранение читается', async () => {
     const { sim, city } = await ready();
-    sim.taxi!.purse.money = 100_000; sim.career!.upgrade('tires'); sim.career!.upgrade('nitro');
+    sim.wallet.money = 100_000; sim.career!.upgrade('tires'); sim.career!.upgrade('nitro');
     const raw = JSON.parse(JSON.stringify(snapshot(sim))) as Record<string, unknown>, other = new Simulation(city, 2);
     restore(other, parseSave(JSON.stringify(raw))!);
     expect(other.career!.tune).toEqual(sim.career!.tune); expect(other.car.spec.tire.frontGrip).toBeCloseTo(sim.car.spec.tire.frontGrip);

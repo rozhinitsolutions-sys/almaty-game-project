@@ -1,8 +1,8 @@
 import { CONFIG, type CarId } from '../config';
 import { CAR_IDS, type Career, type Deal } from '../sim/career';
 import { PARTS, type Part } from '../sim/tuning';
-import { tenge } from '../sim/clients';
-import type { Purse } from '../sim/taxi';
+import { tenge } from '../sim/wallet';
+import type { Wallet } from '../sim/wallet';
 import { ABOUT } from './garage';
 import { CAR_SHAPES } from '../world/carShapes';
 
@@ -23,10 +23,10 @@ export class ShopUi {
   heard: (cue: 'buy' | 'pick' | 'no') => void = () => {};
   readonly dialog = $<HTMLDialogElement>('shop');
   private readonly career: Career;
-  private readonly purse: Purse;
+  private readonly purse: Wallet;
   private readonly bought: (what: string) => void;
 
-  constructor(career: Career, purse: Purse, bought: (what: string) => void, closed: () => void) {
+  constructor(career: Career, purse: Wallet, bought: (what: string) => void, closed: () => void) {
     this.career = career; this.purse = purse; this.bought = bought;
     $('shop-close').addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('close', closed);

@@ -15,21 +15,22 @@ import { Feel } from './ui/feel';
 import { Hud, type Stats } from './ui/hud';
 import { Input, type Action } from './ui/input';
 import { Minimap } from './ui/minimap';
-import type { Job } from './sim/taxi';
-import { tenge } from './sim/clients';
+import { tenge } from './sim/wallet';
+import { starsFor, type Outcome, type Trial } from './sim/trials';
 import { emptyDeal, Panels, type Deal } from './ui/panels';
 import { ShopUi } from './ui/shop';
 import { BenchView, Probe, browserName, report, verdict, type Result, type Scene } from './ui/bench';
 import { probePower } from './ui/machine';
-import { farText, nameOf, Online } from './ui/online';
-import { CALL, GO } from './sim/hail';
+import { nameOf, Online } from './ui/online';
 import { inClaude } from './ui/wire';
 import { cleanName, type Friend } from './sim/friends';
 import { AutoQuality, Pace, recallTier, rememberTier } from './ui/autoQuality';
 import type { StartScreen } from './ui/start';
 import { clearSave, loadBest, loadQuests, loadSave, restore, snapshot, writeBest, writeQuests, writeSave, type Save } from './ui/save';
 import { loadSettings, saveSettings } from './ui/settings';
-import { TaxiHud } from './ui/taxiHud';
+import { NavHud } from './ui/navHud';
+import { WalletHud } from './ui/walletHud';
+import { ComboHud } from './ui/comboHud';
 import { loadCity, loadRegion } from './world/loader';
 import { FOLDERS } from './world/folders';
 import { Records } from './ui/records';
@@ -63,13 +64,13 @@ export class Game {
   private worst = 0;
   private simTime = 0;
   private inDitch = 0;
-  private hailHints = 0;
-  private seenHailer: Job | null = null;
   private streetTimer = 0;
   private wasMode: Mode;
   /** Подсказки в полёте: что уже говорили в этот раз. */
   private readonly told = new Set<string>();
-  private readonly taxiHud: TaxiHud | null = null;
+  private readonly wallet: WalletHud | null = null;
+  private readonly nav: NavHud | null = null;
+  private readonly combo: ComboHud | null = null;
   private readonly map: Minimap | null = null;
   private readonly panels: Panels;
   private readonly shop: ShopUi | null = null;
@@ -130,24 +131,24 @@ export class Game {
       bench: () => { void this.bench(); },
       close: () => { this.paused = false; if (this.intro || this.probe) return; this.audio.paused = false; this.audio.unlock(); this.input.grab(); },
     });
-    this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course), (f) => { this.hud.toggleMenu(); void this.boardFriend(f); }, (place) => this.callCab(place));
+    this.online = new Online(sim, view, this.settings, (t, ms) => this.hud.say(t, ms), (f) => { this.hud.toggleMenu(); void this.visitFriend(f); }, (course) => this.challenge(course), (f) => { this.hud.toggleMenu(); void this.boardFriend(f); });
     // Сценарии проверки и вкладки, изображающие друзей, ничего не запоминают.
     const query = new URLSearchParams(location.search), keep = (!query.has('test') || query.has('save')) && query.get('online') !== 'tabs';
     this.records = new Records(sim, this.settings, keep); this.online.records = this.records;
-    new TasksUi(sim, (course) => this.solo(course));
+    new TasksUi(sim, (course) => this.solo(course), (t) => { void this.attempt(t); });
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
-    if (sim.career && sim.taxi) this.shop = new ShopUi(sim.career, sim.taxi.purse, () => { sim.taxi!.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
+    if (sim.career) this.shop = new ShopUi(sim.career, sim.wallet, () => { sim.wallet.saved++; }, () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
     if (this.shop) this.shop.heard = (cue) => feel.play(cue);
     this.stats = { backend: view.backend, fps: 0, frameMs: 0, worstMs: 0, simMs: 0, calls: 0, triangles: 0, scale: 1, tiles: 0, tier: 0 };
     this.wasMode = this.input.mode = sim.mode;
     this.hud.mode(sim.mode);
-    const { taxi, model } = sim, canvas = document.getElementById('map') as HTMLCanvasElement;
-    if (taxi && model.kind === 'city') {
-      this.taxiHud = new TaxiHud(taxi, sim.guide, { accept: () => this.action('yes'), ask: () => this.action('more'), refuse: () => this.action('no'), online: (on) => { this.settings.orders = on ? 'on' : 'off'; this.applySettings(); } }, model);
-      this.taxiHud.rally = sim.rally;
+    const { model } = sim, canvas = document.getElementById('map') as HTMLCanvasElement;
+    if (sim.career && model.kind === 'city') {
+      this.wallet = new WalletHud(sim.wallet, sim.driver); this.nav = new NavHud(sim.rally, sim.guide, sim.trials);
+      if (sim.stunts) this.combo = new ComboHud(sim.stunts, (what, k) => this.audio.cheer(what, k));
       this.map = new Minimap(canvas, sim, model); this.view.panel.map = canvas;
       canvas.hidden = false;
-      this.savedVersion = taxi.saved;
+      this.savedVersion = sim.wallet.saved;
     }
     // Вкладку закрывают без предупреждения: сохраняемся, как только она уходит с экрана.
     addEventListener('pagehide', () => this.save());
@@ -155,15 +156,15 @@ export class Game {
     rememberTier(this.auto.tier);
     this.applySettings();
     addEventListener('resize', () => view.resize());
-    document.addEventListener('visibilitychange', () => { this.last = 0; if (document.hidden) this.save(); });
+    document.addEventListener('visibilitychange', () => { this.last = 0; if (!document.hidden) { this.audio.paused = this.paused || this.intro || this.probe !== null; return; } this.save(); this.audio.paused = true; this.audio.update(this.sim, 0, 0); });
   }
 
   private readonly online: Online;
   private readonly records: Records;
   /** Почему сейчас нельзя уехать отсюда. Пусто — можно. */
   private tied(): string {
-    const { taxi, race, police, theft, rally, hail } = this.sim;
-    return taxi?.target || hail?.driving ? 'Сначала закончите заказ' : race?.on || rally?.on ? 'Сначала закончите заезд' : police?.chasing ? 'Сначала разберитесь с патрулём' : theft?.hot ? 'Сначала верните свою машину: R пешком' : '';
+    const { race, police, theft, rally } = this.sim;
+    return race?.on || rally?.on ? 'Сначала закончите заезд' : police?.chasing ? 'Сначала разберитесь с патрулём' : theft?.hot ? 'Сначала верните свою машину: R пешком' : '';
   }
   /** Догрузить место и поставить туда машину с игроком. */
   private async move(pose: Pose): Promise<boolean> {
@@ -188,63 +189,59 @@ export class Game {
     if (why) { this.hud.say(why, 3500); return; }
     if (!this.sim.rally?.solo(course)) this.hud.say('Этот заезд сейчас не получится', 3500);
   }
-  /** Вызвать друга на машине. */
-  private callCab(place: number): void {
-    const { sim, hud } = this, { hail } = sim, why = this.tied();
-    if (!hail || sim.model.kind !== 'city') return;
+  /** Навигатор ведёт к испытанию, а не к месту из меню. */
+  private toTrial = false;
+  private trialVersion = 0;
+  /** До какого времени висит карточка итога. */
+  private resultUntil = 0;
+  /** Вести к ближайшему испытанию, где взяты не все звёзды. */
+  private suggest(except = -1): void {
+    const { sim, hud } = this, { x, z } = sim.car.pos, t = sim.trials?.next(x, z, except);
+    if (!t || !sim.career || sim.model.kind !== 'city' || !sim.model.inside(x, z)) return;
+    const { title, about } = CONFIG.trials.kinds[t.kind];
+    this.toTrial = true;
+    if (sim.lead({ id: t.id, title: t.title, x: t.gate.x, z: t.gate.z, yaw: t.gate.yaw })) hud.say(`${sim.onFoot ? 'Садитесь в машину (E). ' : ''}${title} рядом: ${about}`, 7000); else this.toTrial = false;
+  }
+  /** Встать перед воротами испытания и сразу ехать. */
+  private async attempt(t: Trial): Promise<void> {
+    const { sim, hud, view } = this, trials = sim.trials!, why = this.tied(), pose: Pose = { x: 0, y: 0, z: 0, yaw: 0 };
     if (why) { hud.say(why, 3500); return; }
-    if (hail.waiting) { hud.say('Вы уже вызвали машину', 3000); return; }
-    if (!sim.onFoot && !sim.inCar) { hud.say(sim.mode === 'ride' ? 'Вы уже едете с другом' : 'Сначала вернитесь на землю', 3000); return; }
-    const p = CONFIG.hail.places[place]!, { x, z } = sim.player;
-    if (Math.hypot(p.at[0] - x, p.at[1] - z) < 250) { hud.say('Вы уже рядом с этим местом', 3000); return; }
-    if (!hail.order(place, x, z)) hud.say('Отсюда на машине туда не проехать', 3500);
+    if (this.setting || sim.mode === 'ride') return;
+    sim.guide?.stop(); trials.stop(''); trials.line(t, pose);
+    // Рядом город уже загружен: переезд мгновенный.
+    if (!sim.inCar || Math.hypot(pose.x - sim.car.pos.x, pose.z - sim.car.pos.z) > 450) { hud.say('Едем к воротам', 2000); if (!await this.move(pose)) return; if (sim.onFoot) { sim.onFoot = false; sim.walker.leave(); } } else sim.car.teleport(pose);
+    sim.stunts?.reset();
+    sim.traffic?.clear(pose.x, pose.z, 26); sim.parkedCars?.clear(pose.x, pose.z, 7); sim.people?.clear(pose.x, pose.z, 4);
+    const v = CONFIG.trials.roll;
+    sim.car.body.setLinvel({ x: Math.sin(pose.yaw) * v, y: 0, z: Math.cos(pose.yaw) * v }, true);
+    this.resultUntil = 0; view.snap();
   }
-  /** Карточка такси для друзей: у пассажира и у водителя своя. */
-  private lift(say: (kind: string, title: string, text: string, price: string, a: string, b?: string, c?: string) => Deal): Deal | null {
-    const { sim } = this, { hail, player } = sim;
-    if (!hail) return null;
-    const cost = (n: number): string => (n ? tenge(n) : 'Бесплатно'), way = (x: number, z: number): string => farText(Math.hypot(x - player.x, z - player.z)), { mine: m, take: t } = hail;
-    if (hail.waiting) {
-      const to = CONFIG.hail.places[m!.place]!.title, f = hail.driver, b = hail.bidder;
-      if (b) { const ask = b.state.take!.price, able = ask <= sim.taxi!.purse.money; return say('hail', `${nameOf(b)} просит больше`, `${to}, ${farText(m!.metres)}. Вы предлагали ${cost(m!.price).toLowerCase()}${able ? '' : '\nСтолько у вас нет'}`, tenge(ask), able ? 'Согласиться' : '', '', 'Отказать'); }
-      if (m!.phase === CALL) return say('hail', 'Ищем машину', `${to}, ${farText(m!.metres)}\nЖдём, кто из друзей согласится`, cost(m!.price), '', '', 'Отменить');
-      if (m!.phase === GO) return say('hail', `${f ? nameOf(f) : 'Друг'} едет к вам`, `${f ? `До вас ${way(f.at.x, f.at.z)}. ` : ''}Когда машина остановится, подойдите и нажмите E`, cost(m!.price), '', '', 'Отменить');
-      return say('hail', to, `Осталось ${way(m!.x, m!.z)}. Оплата спишется, когда приедете`, cost(m!.price), '');
-    }
-    if (hail.thanks) return say('hail', 'Приехали', `Поездка стоила ${tenge(m!.price)}. Оставить чаевые?`, '', `Оставить ${tenge(hail.tipSum)}`, '', 'Без чаевых');
-    const f = hail.driving ? hail.client : sim.taxi?.target || this.tied() ? null : hail.call, h = f?.state.hail;
-    if (!f || !h) return null;
-    const name = nameOf(f), to = CONFIG.hail.places[h.place]!.title;
-    if (hail.duty === 'bid') return say('hail', `${name} решает`, `${to}, ${farText(h.metres)}`, cost(t!.price), '', '', 'Передумать');
-    if (hail.duty === 'fetch') return say('hail', `Едем за пассажиром: ${name}`, `До встречи ${way(f.at.x, f.at.z)}. Потом: ${to}`, cost(t!.price), '', '', 'Отказаться');
-    if (hail.duty === 'ride') return say('hail', `Везём: ${name}`, `${to}, осталось ${way(h.x, h.z)}\nОстановитесь у места, и поездка оплатится`, cost(t!.price), '');
-    return say('hail', `${name} просит подвезти`, `${to}, ${farText(h.metres)}. До пассажира ${way(f.at.x, f.at.z)}`, cost(h.price), 'Везу', `Просить ${tenge(hail.more(h.price))}`, 'Не сейчас');
+  /** Ворота: началась зона, пришёл итог или попытка сорвалась. */
+  private contest(): void {
+    const { sim, hud } = this, { trials } = sim;
+    if (!trials || trials.version === this.trialVersion) return;
+    this.trialVersion = trials.version;
+    document.body.classList.toggle('zone', trials.active !== null);
+    if (trials.broken) { hud.say(trials.broken, 2600); trials.broken = ''; }
+    if (trials.active) { this.resultUntil = 0; this.toTrial = false; sim.guide?.stop(); this.audio.cheer('gate'); return; }
+    const r = trials.result;
+    if (!r) return;
+    trials.result = null; this.done = r; this.resultUntil = performance.now() + 9000; this.toTrial = false; if (sim.guide) { sim.guide.stop(); sim.guide.arrived = ''; }
+    this.audio.cheer(r.stars ? 'star' : 'gate', Math.max(1, r.stars));
   }
-  private lifted(a: 'yes' | 'more' | 'no'): void {
-    const { sim } = this, hail = sim.hail!;
-    if (hail.waiting) { if (hail.bidder) { if (a === 'yes') hail.agree(); else if (a === 'no') hail.decline(); } else if (a === 'no') hail.cancel(); return; }
-    if (hail.thanks) { if (a === 'yes') { const sum = hail.tip(); if (sum) { sim.taxi!.saved++; this.hud.say(`Чаевые ${tenge(sum)} отправлены`, 2500); } } else if (a === 'no') hail.thanks = false; return; }
-    if (hail.driving) { if (a === 'no') hail.quit(); return; }
-    const f = hail.call;
-    if (!f) return;
-    if (a === 'no') { hail.refuse(f); return; }
-    if (!sim.inCar) { this.hud.say('Сначала сядьте в машину', 3000); return; }
-    const { price } = f.state.hail!;
-    hail.accept(f, a === 'yes' ? price : hail.more(price));
+  private done: Outcome | null = null;
+  /** Карточка итога: звёзды, сколько не хватило до следующей, ещё раз одним нажатием. */
+  private outcome(say: (kind: string, title: string, text: string, price: string, a: string, b?: string, c?: string) => Deal): Deal | null {
+    const r = this.done;
+    if (!r || performance.now() > this.resultUntil || !this.sim.inCar || this.sim.trials!.active) return null;
+    const { trial: t, value, stars, before, money } = r, { unit } = CONFIG.trials.kinds[t.kind], n = (v: number): string => v.toLocaleString('ru-RU');
+    const next = stars < 3 ? `До ${['первой', 'второй', 'третьей'][stars]} звезды не хватило ${t.kind === 'radar' ? `${n(t.goals[stars]! - value)} ${unit}` : `${unit}: ${n(t.goals[stars]! - value)}`}` : 'Все три звезды ваши';
+    return say('trial', `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ${t.kind === 'pass' ? `${unit}: ${n(value)}` : `${n(value)} ${unit}`}`, `${t.title}\n${next}${before ? `\n${value > before ? `Новый рекорд, было ${n(before)}` : `Ваш рекорд ${n(before)}`}` : ''}`, money ? `+${tenge(money)}` : '', 'Ещё раз', 'Следующее', 'Закрыть');
   }
-  /** Что случилось с заказом друга. */
-  private liftNews(): void {
-    const { hail } = this.sim, { hud } = this;
-    if (!hail?.news) return;
-    const n = hail.news, f = hail.driver, name = f ? nameOf(f) : 'Друг', c = hail.client, who = c ? nameOf(c) : 'пассажир';
-    hail.news = '';
-    const text: Record<string, string> = {
-      taken: `${name} везёт вас за ${hail.mine?.price ? tenge(hail.mine.price) : 'спасибо'}`, nobody: 'Никто не ответил. Попробуйте позже', lost: 'Водитель не приедет. Ищем другого', aboard: 'Поехали',
-      arrived: 'Вы на месте', early: `Вышли раньше. Оплачено ${tenge(hail.mine?.price ?? 0)}`,
-      hired: 'Договорились. Дорога на карте', declined: 'Для пассажира это дорого', other: 'Заказ уже взял другой водитель', gone: 'Заказ отменён', boarded: 'Пассажир в машине. Дорога на карте',
-      paid: `${who}: оплата ${tenge(Math.min(c?.state.hail?.price ?? 0, hail.take?.price ?? 0))}`, tip: `${who}: чаевые ${tenge(c?.state.hail?.tip ?? 0)}`,
-    };
-    hud.say(text[n] ?? '', 4000);
+  private after(a: 'yes' | 'more' | 'no'): void {
+    const t = this.done!.trial;
+    this.resultUntil = 0;
+    if (a === 'yes') void this.attempt(t); else if (a === 'more') this.suggest(t.i);
   }
   /** Гонке пора поставить машину на решётку. */
   private async line(): Promise<void> {
@@ -276,7 +273,6 @@ export class Game {
     if (model.kind !== 'city' || !f.on || this.setting) return;
     const why = this.tied();
     if (why) { hud.say(why, 3500); return; }
-    if (sim.hail?.waiting && sim.hail.driver !== f) sim.hail.stop();
     hud.say('Садимся к другу', 2500);
     this.setting = true;
     try { await Promise.all([model.ensure(f.at.x, f.at.z, 420), model.ensureBlocks(f.at.x, f.at.z, 500)]); } catch (e) { console.warn('Место догрузится на ходу', e); }
@@ -292,7 +288,7 @@ export class Game {
   /** Поделиться игрой или вызвать на заезд. */
   private async invite(time: number): Promise<void> {
     if (!time && inClaude()) { document.getElementById('menu-shared')!.textContent = 'Нажмите Share над игрой, впишите почту друга и выберите роль Commenter'; return; }
-    const r = await share(time ? `Проехал серпантин Медеу за ${lap(time)}. Обгонишь?` : 'Алматы в 3D прямо в браузере: такси, горы, полёты.', gameLink(time));
+    const r = await share(time ? `Проехал серпантин Медеу за ${lap(time)}. Обгонишь?` : 'Алматы в 3D прямо в браузере: трюки на машине, испытания, горы, полёты.', gameLink(time));
     const text = r === 'copied' ? 'Ссылка скопирована: вставьте её в сообщение' : r === 'failed' ? 'Не получилось скопировать. Возьмите ссылку из строки адреса' : '';
     document.getElementById('menu-shared')!.textContent = text;
     if (text) this.hud.say(text, 4500);
@@ -313,7 +309,6 @@ export class Game {
     this.intro = this.audio.paused = view.scenic = true;
     document.body.classList.add('intro');
     hud.before(true);
-    sim.taxi?.setOpen(false);
     progress.stage('Готовим материалы', 0.55);
     await breathe();
     // Первый кадр самый долгий: видеокарта готовит все материалы. Меню появляется, когда он уже на экране.
@@ -349,7 +344,7 @@ export class Game {
   private async bench(): Promise<void> {
     const { sim, view, hud } = this, { model } = sim, B = CONFIG.bench;
     if (this.probe || model.kind !== 'city') return;
-    if (sim.taxi?.target || sim.hail?.on || sim.race?.on || sim.rally?.on) { hud.say('Сначала закончите заказ или заезд', 3200); return; }
+    if (sim.race?.on || sim.rally?.on) { hud.say('Сначала закончите заезд', 3200); return; }
     this.save(); this.frozen = true;
     const probe = (this.probe = new Probe()), panel = new BenchView(() => location.reload()), results: Result[] = [], wait = (s: number): Promise<void> => new Promise((done) => { setTimeout(done, s * 1000); });
     let hidden = document.hidden;
@@ -357,7 +352,7 @@ export class Game {
     if (this.intro) { this.intro = false; document.body.classList.remove('intro'); view.descend(true); this.screen?.hide(); }
     document.body.classList.add('bench');
     this.input.release(); this.paused = false; this.audio.paused = true;
-    sim.taxi?.setOpen(false); sim.lawless = true; sim.police?.reset(); sim.clock.mode = 'flow';
+    sim.lawless = true; sim.police?.reset(); sim.clock.mode = 'flow';
     sim.weather.mode = 'clear'; sim.setSeason('summer'); sim.weather.settle(); view.season('summer'); view.daylight.air = 'clear'; view.chase.mode = 'near';
     if (sim.plane) sim.plane.mode = 'arcade';
     try {
@@ -438,6 +433,7 @@ export class Game {
     }
     screen.hide();
     this.audio.unlock(); this.input.grab();
+    if (ride === 'car') this.suggest();
   }
 
   start(): void {
@@ -506,19 +502,20 @@ export class Game {
     if (sim.mode === 'plane') this.hud.flight(sim.plane!); else if (sim.mode === 'heli') this.hud.hover(sim.heli!); else if (sim.mode === 'fall') this.hud.falling(sim.chute!); else if (sim.mode === 'ride') this.hud.ride(sim.host!.car.speed); else this.hud.update(sim.car);
     this.hud.offer(this.offer());
     this.errands();
-    const { stunts } = sim;
+    const { stunts, career } = sim, gas = sim.inCar && !sim.theft?.hot && (career?.tune[career.current].nitro ?? 0) > 0;
     if (stunts) {
-      this.hud.combo(sim.inCar && stunts.chain > CONFIG.stunts.least ? `Дрифт ${Math.round(stunts.chain)}` : '', sim.inCar && !sim.theft?.hot && (sim.career?.tune[sim.career.current].nitro ?? 0) > 0 ? stunts.gas : -1, stunts.burning);
-      if (stunts.prize) { this.hud.say(`Дрифт ${stunts.prize.points}: +${tenge(stunts.prize.money)}`, 2600); stunts.prize = null; sim.taxi!.saved++; }
-      if (stunts.broken) { this.hud.say('Занос сорван ударом', 1800); stunts.broken = false; }
+      this.hud.nitro(gas ? stunts.gas : -1, stunts.burning);
+      this.combo?.update(dt, sim.inCar);
+      if (stunts.on && stunts.total > 200 && sim.driver.level === 1) this.once('series', 'Серия: рискуйте дальше, и множитель растёт. Удар всё сожжёт', 5000);
     }
-    this.touch?.show(sim.mode, sim.inCar && !sim.theft?.hot && (sim.career?.tune[sim.career.current].nitro ?? 0) > 0);
+    this.touch?.show(sim.mode, gas);
     this.hud.showTime(sim.clock.text);
-    this.taxiHud?.update(dt, sim.inCar);
+    this.nav?.update(sim.inCar);
+    if (this.wallet?.update(dt) && !this.done?.money) this.audio.cheer('coins');
     this.map?.update(view.chase.heading, dt);
     view.panel.radio = this.settings.radio ? STATIONS[this.settings.station] ?? '' : '';
     // Сразу после оплаты и раз в полминуты.
-    if (sim.taxi && (this.saveTimer += dt, sim.taxi.saved !== this.savedVersion || this.saveTimer > 30)) this.save();
+    if (sim.career && (this.saveTimer += dt, sim.wallet.saved !== this.savedVersion || this.saveTimer > 30)) this.save();
     this.notices(dt);
     if (this.moved < 6) {
       // Стоящему подсказки тоже не нужны вечно.
@@ -552,20 +549,20 @@ export class Game {
     return sim.planeDistance() < CONFIG.walker.reach ? 'сесть в самолёт' : '';
   }
 
-  /** Что предлагают клавиши 1, 2, 3 прямо сейчас. null — ничего, кроме заказов такси. */
+  /** Что предлагают клавиши 1, 2, 3 прямо сейчас. */
   private business(): Deal | null {
-    const { sim, deal: d } = this, { police, race, career, tour, taxi } = sim, R = CONFIG.race;
+    const { sim, deal: d } = this, { police, race, career, tour } = sim, R = CONFIG.race;
     const say = (kind: string, title: string, text: string, price: string, a: string, b = '', c = ''): Deal => { d.kind = kind; d.title = title; d.text = text; d.price = price; d.keys = [a, b, c]; return d; };
     const party = this.party(say);
     if (party !== undefined) return party;
-    if (police?.phase === 'stop') { const poor = taxi!.purse.money < police.fine; return say('police', 'Патруль', poor ? 'Денег не хватает: возьмут, сколько есть. Уедете — штраф вырастет.' : 'Заплатите, и вы свободны. Уедете — штраф вырастет.', tenge(police.fine), poor ? 'Отдать, что есть' : 'Заплатить'); }
+    if (police?.phase === 'stop') { const poor = sim.wallet.money < police.fine; return say('police', 'Патруль', poor ? 'Денег не хватает: возьмут, сколько есть. Уедете — штраф вырастет.' : 'Заплатите, и вы свободны. Уедете — штраф вырастет.', tenge(police.fine), poor ? 'Отдать, что есть' : 'Заплатить'); }
     if (race?.phase === 'done' && race.result) {
       const r = race.result, medal = MEDALS[r.medal]!;
       return say('result', `${medal}: ${lap(r.time)}`, `${r.record ? (r.before ? `Новый рекорд, быстрее на ${(r.before - r.time).toFixed(1).replace('.', ',')} с` : 'Первый результат записан') : `Лучший ваш круг ${lap(race.best!.time)}`}\nЗанос: ${r.drift.toLocaleString('ru-RU')} очков`, r.prize ? `+${tenge(r.prize)}` : '', r.record || r.time <= this.rival ? 'Бросить вызов другу' : 'Поделиться');
     }
     if (race?.on) return null;
-    const lift = this.lift(say);
-    if (lift) return lift;
+    const trial = this.outcome(say);
+    if (trial) return trial;
     if (race?.ready) {
       const next = race.medal > 0 ? R.medals[race.medal - 1]! : 0, goal = next ? `${['Золото', 'Серебро', 'Бронза'][race.medal - 1]}: быстрее ${lap(next)}` : 'Золото уже ваше. Побейте свой рекорд';
       return say('race', 'Серпантин Медеу', `${goal}${race.best ? `\nВаш лучший круг: ${lap(race.best.time)}, его повторит призрак` : ''}\nЗанос приносит очки, R возвращает на дорогу за ${R.reset} с${this.rival ? `\nВызов друга: обгоните ${lap(this.rival)}` : ''}`, next ? `Приз ${tenge(R.prize[race.medal - 1]!)}` : '', 'Старт');
@@ -626,11 +623,11 @@ export class Game {
     if (sim.race?.on) { if (a === 'no') sim.race.stop('Заезд закончен'); return true; }
     if (sim.airlift?.on && sim.mode === 'heli') { if (a === 'no') sim.airlift.stop('Рейс отменён'); return true; }
     if (!d) return false;
-    if (d.kind === 'hail') { this.lifted(a); return true; }
+    if (d.kind === 'trial') { this.after(a); return true; }
     if (d.kind === 'airlift' && a === 'more') { sim.airlift!.another(); return true; }
     if (d.kind === 'result') { if (a === 'yes' || a === 'more') void this.invite(sim.race!.result!.time); return true; }
     if (a !== 'yes') return true;
-    if (d.kind === 'police') { sim.police!.pay(); sim.taxi!.saved++; }
+    if (d.kind === 'police') { sim.police!.pay(); sim.wallet.saved++; }
     else if (d.kind === 'race') { if (sim.race!.begin()) this.look(); }
     else if (d.kind === 'shop') { this.paused = this.audio.paused = true; this.input.release(); this.shop!.open(); }
     else if (d.kind === 'tour') { sim.tour!.begin(); this.hud.say('Взлетайте. Куда лететь, видно сверху и на карте', 5000); }
@@ -639,26 +636,28 @@ export class Game {
   }
   /** Сменить машину из меню: новая встаёт на место прежней. */
   private swap(id: CarId): void {
-    const { sim, hud } = this, { career, taxi, theft, race, police } = sim;
+    const { sim, hud } = this, { career, theft, race, police } = sim;
     if (!career || id === career.current) return;
-    const why = theft?.hot ? 'Сначала верните свою машину: R пешком' : taxi?.target || sim.hail?.driving ? 'Сначала закончите заказ' : race?.on || sim.rally?.on ? 'Сначала закончите заезд' : police?.chasing ? 'Сначала разберитесь с патрулём' : sim.inCar && sim.car.speed > 3 ? 'Сначала остановитесь' : '';
+    const why = theft?.hot ? 'Сначала верните свою машину: R пешком' : race?.on || sim.rally?.on ? 'Сначала закончите заезд' : police?.chasing ? 'Сначала разберитесь с патрулём' : sim.inCar && sim.car.speed > 3 ? 'Сначала остановитесь' : '';
     if (why) { hud.say(why, 3500); return; }
-    career.take(id); if (taxi) taxi.saved++;
+    career.take(id); sim.wallet.saved++; sim.trials?.stop('');
     hud.say(`Теперь у вас «${CONFIG.cars[id].name}»`, 3000);
   }
   private go(i: number): void {
     const { sim, hud } = this, p = sim.guide?.places[i];
     if (!p) return;
-    if (sim.taxi?.target || sim.hail?.driving) { hud.say('Сначала закончите заказ', 3200); return; }
+    this.toTrial = false;
     if (sim.lead(p)) hud.say(sim.onFoot ? `${p.title}: садитесь в машину, дорога на карте` : `${p.title}: дорога на карте`, 4000); else hud.say('Отсюда на машине не проехать', 3200);
   }
 
-  /** Заезд, штрафы, облёт, навигатор: всё, что показывается поверх такси. */
+  /** Заезд, испытание, штрафы, облёт, навигатор. */
   private errands(): void {
-    const { sim, hud, panels } = this, { race, police, tour, guide, taxi } = sim;
-    if (!taxi) return;
-    panels.show(this.business()); this.liftNews();
-    const { rally, quests } = sim;
+    const { sim, hud, panels } = this, { race, police, tour, guide } = sim;
+    if (!sim.career) return;
+    this.contest();
+    panels.show(this.business());
+    const { rally, quests, driver, trials } = sim;
+    if (driver.news.length && performance.now() > this.toldUntil) { hud.say(driver.news.shift()!, 5000); this.audio.cheer('level'); this.toldUntil = performance.now() + 5000; }
     if (quests?.news.length && performance.now() > this.toldUntil) { hud.say(quests.news.shift()!, 4200); this.toldUntil = performance.now() + 4200; }
     if (rally) {
       document.body.classList.toggle('rally', rally.on);
@@ -669,6 +668,9 @@ export class Game {
       if (rally.phase === 'count') panels.clock(Number.isFinite(rally.count) ? String(Math.ceil(rally.count)) : '…', '', false, 'Приготовьтесь', 0);
       else if (rally.alone) { const goal = this.records.target(rally.course, rally.version), k = rally.time <= rally.par(0) ? 0 : rally.time <= rally.par(1) ? 1 : rally.time <= rally.par(2) ? 2 : 3; panels.clock(lap(rally.time, 1), k < 3 ? `${MEDALS[k]} до ${lap(rally.par(k))}` : 'без медали', k > 0, `ещё ${(Math.max(0, rally.length - rally.done) / 1000).toFixed(1).replace('.', ',')} км${goal ? `, ${goal}` : ''}`, rally.done / rally.length); }
       else { const { rival, gap } = rally, m = Math.abs(gap); panels.clock(lap(rally.time, 1), `${rally.place} из ${rally.field}`, rally.place > 1, rival ? (gap > 1e4 ? `${nameOf(rival)} уже на финише` : `${nameOf(rival)} ${gap > 0 ? 'впереди' : 'позади'}, ${Math.round(m / 5) * 5} м`) : '', rally.done / rally.length); }
+    } else if (trials?.active) {
+      const t = trials.active, v = Math.floor(trials.score), k = starsFor(t, v), { title } = CONFIG.trials.kinds[t.kind];
+      panels.clock(`${v.toLocaleString('ru-RU')}`, k < 3 ? `${'★'.repeat(k + 1)} за ${t.goals[k]!.toLocaleString('ru-RU')}` : '★★★', false, `${title}: ещё ${Math.round(trials.route.left / 10) * 10} м`, trials.route.done / Math.max(1, trials.route.total));
     } else if (race) {
       if (race.phase === 'count') panels.clock(String(Math.ceil(race.count)), '', false, 'Приготовьтесь', 0);
       else if (race.phase === 'run') panels.clock(lap(race.time, 1), race.ghost.on && race.done > 25 ? `${race.gap < 0 ? '−' : '+'}${Math.abs(race.gap).toFixed(1).replace('.', ',')}` : '', race.gap > 0, race.chain > 30 ? `Занос +${Math.round(race.chain)}` : race.drift ? `${race.drift.toLocaleString('ru-RU')} очков` : '', Math.min(1, race.done / race.length));
@@ -699,7 +701,7 @@ export class Game {
       else if (e === 'paid') { hud.say('Штраф оплачен, всё чисто', 3000); this.told.delete('kerb'); }
       else if (e === 'lost') { hud.say('Оторвались! Штраф забыт', 4000); this.told.delete('kerb'); }
     }
-    if (guide?.arrived) { hud.say(`Приехали: ${guide.arrived}`, 3500); guide.arrived = ''; }
+    if (guide?.arrived) { if (!this.toTrial) hud.say(`Приехали: ${guide.arrived}`, 3500); guide.arrived = ''; }
     const lift = sim.airlift;
     if (lift) {
       if (lift.broken) { hud.say(lift.broken, 4000); lift.broken = ''; }
@@ -786,9 +788,9 @@ export class Game {
   }
 
   private save(): void {
-    const { taxi } = this.sim;
-    if (!taxi || this.frozen || this.intro) return;
-    this.savedVersion = taxi.saved; this.saveTimer = 0;
+    const { wallet, career } = this.sim;
+    if (!career || this.frozen || this.intro) return;
+    this.savedVersion = wallet.saved; this.saveTimer = 0;
     const s = snapshot(this.sim);
     if (s) writeSave(s);
     writeQuests(this.sim); this.records.tick(); this.sim.quests?.begin(today());
@@ -808,9 +810,6 @@ export class Game {
     if (sim.model.kind !== 'city') return;
     this.inDitch = sim.inCar && sim.car.wheelsInDitch > 0 && sim.car.speed < 1.5 ? this.inDitch + dt : Math.min(0, this.inDitch + dt);
     if (this.inDitch > 1.5) { this.inDitch = -8; this.hud.say('Колесо в арыке. R вернёт на дорогу'); }
-    // Первые разы подсказываем, что голосующего можно подобрать и без заказа.
-    const h = sim.taxi?.hailer ?? null;
-    if (h && h !== this.seenHailer && sim.inCar && this.hailHints < 3 && Math.hypot(h.from.px - sim.car.pos.x, h.from.pz - sim.car.pos.z) < 95) { this.seenHailer = h; this.hailHints++; this.hud.say('Впереди голосуют. Остановитесь рядом', 3200); }
     if ((this.streetTimer -= dt) > 0) return;
     this.streetTimer = 0.5;
     this.view.panel.street = sim.model.streetAt(sim.player.x, sim.player.z);
@@ -823,7 +822,6 @@ export class Game {
   private door(): void {
     const { sim, hud } = this, r = sim.door();
     if (r === 'far') hud.say('Машина далеко. R подгонит вашу к вам');
-    else if (r === 'order') hud.say('Сначала закончите заказ: пассажир ждёт вашу машину');
     else if (r === 'blocked') hud.say('Дверь не открыть: рядом стена');
     else if (r === 'braking') hud.say('Тормозим, чтобы выйти');
     else if (r === 'rolling') hud.say('Сначала остановитесь: держите пробел');
@@ -840,16 +838,9 @@ export class Game {
     if (this.intro) { if (a === 'menu') this.paused = this.hud.toggleMenu(); return; }
     if (a === 'menu') { this.paused = this.audio.paused = this.hud.toggleMenu(); if (this.paused) this.input.release(); return; }
     if (this.paused) return;
-    const { taxi } = this.sim;
     if ((a === 'yes' || a === 'more' || a === 'no') && this.decide(a)) return;
     if (a === 'talk') { this.online.open(); return; }
-    if (a === 'yes') taxi?.accept();
-    else if (a === 'more') taxi?.ask(this.taxiHud?.bid);
-    else if (a === 'raise') this.taxiHud?.raise();
-    else if (a === 'other') taxi?.pick(0);
-    else if (a === 'phone') { if (this.sim.inCar && this.taxiHud) { if (this.taxiHud.open()) this.input.release(); else this.input.grab(); } }
-    else if (a === 'no') taxi?.refuse();
-    else if (a === 'door') this.door();
+    if (a === 'door') this.door();
     else if (a === 'recover') { this.recovered(); }
     else if (a === 'gear') this.gear();
     else if (a === 'flaps') this.flaps();
@@ -890,7 +881,7 @@ export class Game {
     const { sim, view } = this;
     sim.resetProps();
     sim.restart(at, at !== undefined);
-    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } sim.rally?.records.fill(null); this.bestSaved = 0; sim.taxi?.reset(true); sim.quests?.reset(); this.taxiHud?.settle(); }
+    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } sim.rally?.records.fill(null); this.bestSaved = 0; sim.wallet.money = 0; sim.driver.recall(0); sim.trials?.recall({}); sim.quests?.reset(); this.wallet?.settle(); }
     view.skids.clear();
     view.smoke.clear();
     this.wasMode = this.input.mode = sim.mode;
@@ -911,7 +902,6 @@ export class Game {
     this.input.stick = this.settings.pitch === 'stick';
     this.hud.pitchHint(this.input.stick);
     if (this.sim.plane) this.sim.plane.mode = this.sim.heli!.mode = this.settings.flight;
-    this.sim.taxi?.setOpen(this.settings.orders === 'on' && !this.intro);
   }
 
   private readonly power = probePower();

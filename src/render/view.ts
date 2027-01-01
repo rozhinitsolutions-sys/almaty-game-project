@@ -28,7 +28,7 @@ import { SkidMarks, Smoke } from './effects';
 import { litShare } from './facade';
 import { Glows } from './glow';
 import { createGround, createMarkings, createNoiseMap } from './ground';
-import { airTo, U, type F, type V3 } from './light';
+import { airTo, U, type V3 } from './light';
 import { createMountains } from './mountains';
 import { createStatics, PropsView } from './objects';
 import { Occlusion } from './occlusion';
@@ -43,7 +43,7 @@ import { RegionView } from './regionView';
 import { createRenderer, type Backend } from './renderer';
 import { SignalsView } from './signals';
 import { createSky, Daylight } from './sky';
-import { StopView } from './stopView';
+import { TrialsView } from './trialsView';
 import { StreetLight } from './streetLight';
 import { STATIC_LAYER, SunShadow } from './sun';
 import { Surfaces } from './surfaces';
@@ -108,7 +108,7 @@ export class View {
   private readonly trees: Trees | null = null;
   private readonly grass: Grass | null = null;
   private readonly street: StreetLight | null = null;
-  private readonly stop: StopView | null = null;
+  private readonly trials: TrialsView | null = null;
   private readonly glows = new Glows();
   private readonly shadow: SunShadow;
   private readonly sky: THREE.Mesh;
@@ -205,7 +205,7 @@ export class View {
     if (sim.police) { this.patrol = new CarView(sim.police.car, assets.cars, noise, true); this.patrol.group.visible = false; scene.add(this.patrol.group); }
     if (sim.rally) { this.rally = new RallyView(sim.rally); scene.add(this.rally.group); }
     if (sim.race) { this.race = new RaceView(sim.race, assets.cars); scene.add(this.race.group); }
-    if (sim.taxi) { this.stop = new StopView(sim, this.post.exposure as unknown as F); scene.add(this.stop.group); }
+    if (sim.trials) { this.trials = new TrialsView(sim.trials); scene.add(this.trials.group); }
     this.friends = new FriendsView(sim.friends, assets.cars, noise, this.crowd, { plane: this.plane, heli: this.heli, chute: this.chute }, (g) => renderer.compileAsync(g, this.chase.camera, scene));
     scene.add(this.friends.group);
     this.use(R.autoTier, true, true);
@@ -428,7 +428,7 @@ export class View {
     glows.begin();
     this.street?.begin(night);
     this.car.update(alpha, dt, sim.inCar ? (sim.beam === 1 ? 2 : sim.beam === 2 ? 0 : night > 0.25 ? 1 : 0) : 0, !sim.inCar, glows, this.street);
-    const { taxi, police, career } = sim;
+    const { police, career } = sim;
     const { theft } = sim;
     if (career && (career.version !== this.painted || (theft?.version ?? -1) !== this.stolen)) {
       this.painted = career.version; this.stolen = theft?.version ?? -1;
@@ -459,9 +459,8 @@ export class View {
     this.car.indoors(cab ? this.panel : null, night, dt);
     this.crowd.behind = this.glancing; if (this.traffic) this.traffic.behind = this.glancing;
     if (this.car.hero) { this.crowd.steer = sim.car.steerAngle / sim.car.spec.steer.maxAngle; this.car.driverSeat(this.crowd.wheel, this.crowd.sitting); if (cab) { this.car.grips(this.crowd.grip, this.panel.steer); this.car.eyes(this.eye); } }
-    if (taxi) this.car.seat(taxi.side, this.crowd.seat);
-    this.car.door(taxi?.side ?? -1, taxi?.ajar ?? 0, !sim.inCar, dt);
-    this.stop?.update(dt, camera);
+    this.car.door(!sim.inCar, dt);
+    this.trials?.update(sim.eye.x, sim.eye.z);
     this.props.update(alpha);
     if (this.plane) {
       const cockpit = sim.mode === 'plane' && chase.inCockpit;

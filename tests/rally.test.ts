@@ -94,7 +94,7 @@ describe('гонка с друзьями', () => {
     console.log(ta.map((r) => `${r.me ? 'я' : r.name} ${r.time.toFixed(1)}`).join(', '), '|', a.bot.backs, b.bot.backs, ...a.bot.trouble, ...b.bot.trouble);
     expect(ra.prize).toBe(C.prize[0]); expect(rb.finish).toBeGreaterThan(ra.finish); expect(rb.prize).toBe(0);
     expect(ta.map((r) => r.me)).toEqual([true, false]); expect(tb.map((r) => r.me)).toEqual([false, true]);
-    expect(ta[1]!.time).toBeCloseTo(rb.finish, 1); expect(a.sim.taxi!.purse.money).toBe(C.prize[0]);
+    expect(ta[1]!.time).toBeCloseTo(rb.finish, 1); expect(a.sim.wallet.money).toBe(C.prize[0]);
     // Реванш, но хозяин уходит из игры.
     expect(rb.invite(0)).toBe(true); await world.run(1); expect(ra.join(ra.call!)).toBe(true); await world.run(0.5);
     world.gone.add(b); a.sim.friends.leave(a.sim.friends.list[0]!); await world.run(0.5);

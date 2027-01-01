@@ -6,7 +6,7 @@ import { Car, emptyInput } from './car';
 import type { Parked } from './parked';
 import type { People } from './people';
 import type { PhysicsWorld } from './physics';
-import type { Purse } from './taxi';
+import type { Wallet } from './wallet';
 import type { Traffic, Viewer } from './traffic';
 import type { TrafficBodies } from './trafficBodies';
 
@@ -38,7 +38,7 @@ export class Police {
   private readonly bodies: TrafficBodies;
   private readonly parked: Parked;
   private readonly own: Car;
-  private readonly purse: Purse;
+  private readonly purse: Wallet;
   private readonly route = new Route();
   private readonly here = emptySpot();
   private readonly there = emptySpot();
@@ -68,7 +68,7 @@ export class Police {
   private kerbed = 0;
   private dodge = 0;
 
-  constructor(city: City, physics: PhysicsWorld, router: Router, traffic: Traffic, people: People, bodies: TrafficBodies, parked: Parked, own: Car, purse: Purse, seed = 1) {
+  constructor(city: City, physics: PhysicsWorld, router: Router, traffic: Traffic, people: People, bodies: TrafficBodies, parked: Parked, own: Car, purse: Wallet, seed = 1) {
     this.city = city; this.physics = physics; this.router = router; this.traffic = traffic; this.people = people; this.bodies = bodies; this.parked = parked; this.own = own; this.purse = purse;
     this.rnd = makeRandom(seed * 31 + 5);
     this.car = new Car(physics, { x: 0, y: -500, z: 0, yaw: 0 }, P.car);

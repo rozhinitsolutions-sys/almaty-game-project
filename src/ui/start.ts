@@ -4,7 +4,8 @@ import type { Settings } from './settings';
 import { rivalOf } from './share';
 import { progress } from '../world/progress';
 import type { Save } from './save';
-import { tenge } from '../sim/clients';
+import { tenge } from '../sim/wallet';
+import { levelOf } from '../sim/driver';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 export type Trouble = 'network' | 'graphics' | 'lost' | 'other';
@@ -41,10 +42,10 @@ export class StartScreen {
     const play = $<HTMLButtonElement>('start-play'), fresh = $<HTMLButtonElement>('start-fresh'), note = $('start-saved');
     this.root.classList.add('ready');
     this.menu.hidden = false;
-    const had = save !== null && (save.trips > 0 || save.money > 0 || save.licence);
+    const had = save !== null && (save.xp > 0 || save.money > 0 || save.licence);
     play.textContent = had ? 'Продолжить' : 'Играть';
     fresh.hidden = !had;
-    const calm = had ? `${tenge(save.money)}, оценка ${save.rating.toFixed(1).replace('.', ',')}` : 'Другое место можно выбрать выше: начнёте за рулём';
+    const calm = had ? `Уровень ${levelOf(save.xp)}, ${tenge(save.money)}` : 'Другое место можно выбрать выше: начнёте за рулём';
     note.textContent = calm;
     // Откуда начать: у кого есть сохранение, тот по умолчанию продолжает на прежнем месте.
     const where = $<HTMLSelectElement>('start-place');

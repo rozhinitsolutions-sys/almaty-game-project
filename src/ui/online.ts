@@ -39,8 +39,8 @@ export class Online {
   private readonly talk = $('talk');
   private readonly party = $('party');
 
-  constructor(sim: Simulation, view: View, settings: Settings, say: (text: string, ms: number) => void, visit: (f: Friend) => void, race: (course: number) => void, board: (f: Friend) => void, taxi: (place: number) => void) {
-    this.board = board; this.taxi = taxi;
+  constructor(sim: Simulation, view: View, settings: Settings, say: (text: string, ms: number) => void, visit: (f: Friend) => void, race: (course: number) => void, board: (f: Friend) => void) {
+    this.board = board;
     this.sim = sim; this.view = view; this.settings = settings; this.say = say; this.visit = visit;
     this.mine = { t: 0, j: this.joined, name: '', woman: false, mode: CAR, car: 'cab', paint: 0, flags: 0, pose: new Float32Array(12), body: new Float32Array(8), said: 0, phrase: 0, best: 0, host: 0, seat: 0, hours: 0, rain: 0, race: null };
     if (sim.rally) sim.rally.me = this.joined;
@@ -54,17 +54,13 @@ export class Online {
     const cup = document.createElement('button'), key = document.createElement('kbd');
     cup.type = 'button'; cup.className = 'cup'; key.textContent = String(O.phrases.length + 1); cup.append(key, 'Устроить гонку'); cup.addEventListener('click', () => this.races()); this.talk.append(cup);
     CONFIG.rally.courses.forEach((c, i) => { const b = document.createElement('button'), k = document.createElement('kbd'), t = document.createElement('span'), s = document.createElement('small'); b.type = 'button'; b.className = 'course'; k.textContent = String(i + 1); s.textContent = c.about; t.append(c.title, s); b.append(k, t); b.addEventListener('click', () => this.pick(i)); this.talk.append(b); });
-    const cab = document.createElement('button'), zero = document.createElement('kbd');
-    cab.type = 'button'; cab.className = 'cup'; zero.textContent = '0'; cab.append(zero, 'Вызвать такси-друга'); cab.addEventListener('click', () => this.rides()); this.talk.append(cab);
-    CONFIG.hail.places.forEach((p, i) => { const b = document.createElement('button'), k = document.createElement('kbd'); b.type = 'button'; b.className = 'fare'; k.textContent = String(i + 1); b.append(k, p.title); b.addEventListener('click', () => this.fare(i)); this.talk.append(b); });
     this.race = race;
-    $('online-taxi').addEventListener('click', () => { ($('menu') as HTMLDialogElement).close(); this.rides(); });
     $('online-race').addEventListener('click', () => { ($('menu') as HTMLDialogElement).close(); this.races(); });
-    // Пока список фраз открыт, цифры выбирают фразу, а не заказ такси.
+    // Пока список фраз открыт, цифры выбирают фразу, а не ответ на карточке.
     addEventListener('keydown', (e) => {
       if (this.talk.hidden || e.repeat) return;
       const i = /^Digit[0-9]$/.test(e.code) ? (Number(e.code[5]) + 9) % 10 : -1;
-      if (e.code === 'Escape') { this.talk.hidden = true; e.stopImmediatePropagation(); e.preventDefault(); } else if (i >= 0) { e.stopImmediatePropagation(); if (this.talk.dataset.kind === 'race') { if (i < CONFIG.rally.courses.length) this.pick(i); } else if (this.talk.dataset.kind === 'ride') { if (i < CONFIG.hail.places.length) this.fare(i); } else if (i === 9) this.rides(); else if (i < O.phrases.length) this.speak(i); else if (i === O.phrases.length) this.races(); }
+      if (e.code === 'Escape') { this.talk.hidden = true; e.stopImmediatePropagation(); e.preventDefault(); } else if (i >= 0) { e.stopImmediatePropagation(); if (this.talk.dataset.kind === 'race') { if (i < CONFIG.rally.courses.length) this.pick(i); } else if (i < O.phrases.length) this.speak(i); else if (i === O.phrases.length) this.races(); }
     }, true);
     this.party.addEventListener('click', () => this.open());
     void openWire().then((w) => { this.wire = w; if (!w) return; $('online').hidden = $('start-online').hidden = $('start-name-row').hidden = false; document.body.classList.add('online'); });
@@ -84,13 +80,6 @@ export class Online {
     if (!this.sim.friends.count) { this.say('Для гонки нужен хотя бы один друг в городе', 3000); return; }
     this.talk.dataset.kind = 'race'; this.talk.hidden = false;
   }
-  /** Куда поедем: список мест для вызова. */
-  rides(): void {
-    if (!this.sim.friends.count) { this.say('Вызвать можно, когда в городе есть хотя бы один друг', 3000); return; }
-    this.talk.dataset.kind = 'ride'; this.talk.hidden = false;
-  }
-  private fare(i: number): void { this.talk.hidden = true; this.taxi(i); }
-  private readonly taxi: (place: number) => void;
   private pick(i: number): void { this.talk.hidden = true; this.race(i); }
   private readonly board: (f: Friend) => void;
   /** Кто из друзей сидит в нашей машине. */
@@ -146,7 +135,7 @@ export class Online {
     else if (sim.mode === 'ride') { const c = sim.host!.car; body.fill(0); body[0] = c.pos.x; body[1] = c.pos.y; body[2] = c.pos.z; body[3] = c.yaw; }
     else { const w = walker; body[0] = w.pos.x; body[1] = w.pos.y; body[2] = w.pos.z; body[3] = w.yaw; body[4] = w.gait; body[5] = w.speed; body[6] = w.fall; body[7] = w.grounded || w.down > 0 ? 0 : 1; }
     s.host = sim.mode === 'ride' ? sim.host!.state.j : 0; s.seat = Math.max(0, sim.pew);
-    s.race = sim.rally?.shared ?? null; s.hail = sim.hail?.mine ?? null; s.take = sim.hail?.take ?? null;
+    s.race = sim.rally?.shared ?? null;
     s.best = sim.race?.best?.time ?? 0; s.hours = 0; s.rain = 0; s.t = 0;
     // Стоим на месте — напоминаем о себе раз в секунду, а не пятнадцать.
     const same = JSON.stringify(packState(s));
@@ -184,7 +173,7 @@ export class Online {
     if (playing) party.replaceChildren(...there.map((f) => { const s = document.createElement('span'); s.style.setProperty('--c', O.colours[f.slot]!); s.textContent = `${nameOf(f)} ${f.away ? 'отошёл' : farText(far(f))}`; return s; }));
     else $('start-online').textContent = there.length ? `Сейчас в городе: ${there.map(nameOf).join(', ')}` : this.wire!.live ? 'Друзья появятся здесь, когда откроют эту же ссылку' : 'Подключаемся к друзьям…';
     if (!($('menu') as HTMLDialogElement).open) return;
-    $('online-race').hidden = $('online-taxi').hidden = !there.length;
+    $('online-race').hidden = !there.length;
     $('online-note').textContent = there.length ? '' : this.wire!.live ? 'Пока вы здесь одни. Друг появится сам, когда откроет эту же ссылку. Пригласить: кнопка Share над игрой, роль Commenter.' : 'Подключаемся…';
     const ul = $('online-list');
     // Список обновляется, пока меню открыто, но кнопку под курсором не подменяем.

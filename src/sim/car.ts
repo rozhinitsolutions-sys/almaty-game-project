@@ -71,6 +71,8 @@ export class Car {
   slipRear = 0;
   /** Сила последнего удара, м/с. Звук читает и обнуляет. */
   impact = 0;
+  /** Удар именно на этом шаге. */
+  hit = 0;
   airTime = 0;
 
   /** 0..1, занос под газом. */
@@ -258,6 +260,7 @@ export class Car {
   afterStep(): void {
     this.body.linvel(this.vel);
     const hit = Math.hypot(this.vel.x - this.expected.x, this.vel.z - this.expected.z);
+    this.hit = hit > 0.6 ? hit : 0;
     if (hit > 0.6) this.impact = Math.max(this.impact, hit);
     // Столкнулись внахлёст: движок расталкивает кузова рывком вверх, а настоящие машины остаются на земле.
     const up = Math.max(this.expected.y, 0) + CONFIG.driving.hop;

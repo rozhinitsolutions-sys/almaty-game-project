@@ -27,8 +27,6 @@ export interface Stance {
   push: number; bank: number;
   /** Своё время: дыхание и переминание. */
   time: number; seed: number;
-  /** 0..1: поднятая рука. */
-  hail: number;
   /** 0..1: несёт зонт в правой руке. */
   umbrella: number;
   /** Сидит в машине: матрица сиденья 3×4 строками, начало в точке таза. */
@@ -47,7 +45,7 @@ export interface Stance {
 }
 /** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
 export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
-export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, talk: 0, push: 0, bank: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
+export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, talk: 0, push: 0, bank: 0, time: 0, seed: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
 
 const N = BONES.length;
 /** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
@@ -225,11 +223,11 @@ function stand(s: Stance, joints: readonly (readonly number[])[], scale: number)
     const swing = (-Math.cos(ph + 0.25) * lerp(0.42, 0.72, run)) * amp;
     const late = -Math.cos(ph - 0.3) * amp * go * (1 - run);
     // Голосует правой рукой и чуть покачивает ею.
-    const up = side < 0 ? s.hail * (1 - lie) : 0, open = 0.07 + air * 0.75 + lie * (0.9 + s.seed * 0.5) + run * 0.05 + up * (2.05 + Math.sin(s.time * 5.2) * 0.13);
+    const open = 0.07 + air * 0.75 + lie * (0.9 + s.seed * 0.5) + run * 0.05;
     const drop = -side * (hang - open), hold = side < 0 ? s.umbrella * (1 - lie) : 0;
-    bone(arm, a, euler(lerp(swing - 0.04 + rest * (side * tip * 0.9 + breathe * 0.006) + air * 0.35 - up * 0.35, -0.42, hold), 0, drop));
+    bone(arm, a, euler(lerp(swing - 0.04 + rest * (side * tip * 0.9 + breathe * 0.006) + air * 0.35, -0.42, hold), 0, drop));
     shrug(arm, open);
-    const flex = -(lerp(0.2 + Math.max(0, -late) * 0.24 + rest * (side * side1 > 0 ? 0.03 : 0.1), 1.45 + swing * -0.25, run * go) + air * 0.5 + lie * 0.6 + idle * 0.02 + up * 0.25);
+    const flex = -(lerp(0.2 + Math.max(0, -late) * 0.24 + rest * (side * side1 > 0 ? 0.03 : 0.1), 1.45 + swing * -0.25, run * go) + air * 0.5 + lie * 0.6 + idle * 0.02);
     bone(elbow, e, tilted(lerp(flex, -1.75, hold), side * (hang - open) * 1));
     bone(hand, J(hand), euler(-late * 0.13 * (1 - hold), 0, 0));
     const bend = side * tip < 0 ? loose : 0;

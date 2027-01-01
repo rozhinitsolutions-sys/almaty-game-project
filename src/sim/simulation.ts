@@ -1,6 +1,6 @@
 import { CONFIG } from '../config';
 import { KERB } from '../world/format';
-import type { City } from '../world/city';
+import { STREET_CELL, type  City } from '../world/city';
 import type { Pose, TestgroundModel } from '../world/types';
 import { Car, emptyInput, type DriveInput } from './car';
 import { Clock } from './clock';
@@ -23,12 +23,14 @@ import { Police } from './police';
 import { Tour } from './tour';
 import { Airlift } from './airlift';
 import { Race } from './race';
-import { Hail } from './hail';
 import { Rally } from './rally';
 import { Quests } from './quests';
 import type { Season } from './season';
 import { Weather } from './weather';
-import { Taxi } from './taxi';
+import { Router } from '../world/route';
+import { Wallet } from './wallet';
+import { Driver } from './driver';
+import { Trials } from './trials';
 import { Traffic, type Viewer } from './traffic';
 import { gapTo, Theft } from './theft';
 import { TrafficBodies } from './trafficBodies';
@@ -36,7 +38,7 @@ import { clamp, wrapAngle } from '../world/math';
 import { emptyWalk, Walker, type WalkInput } from './walker';
 
 /** Что вышло из нажатия E: у машины, у самолёта и в воздухе. */
-export type DoorResult = 'steal' | 'own' | 'order' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar' | 'ride' | 'ask';
+export type DoorResult = 'steal' | 'own' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar' | 'ride' | 'ask';
 /** Чем сейчас управляет игрок. fall: свободное падение и полёт под куполом. */
 export type Mode = 'car' | 'foot' | 'plane' | 'heli' | 'fall' | 'cabin' | 'ride';
 
@@ -53,14 +55,15 @@ export class Simulation {
   readonly people: People | null = null;
   readonly bodies: TrafficBodies | null = null;
   readonly parkedCars: Parked | null = null;
-  readonly taxi: Taxi | null = null;
+  readonly wallet = new Wallet();
+  readonly driver = new Driver(this.wallet);
+  /** Радары и зоны на улицах города. */
+  readonly trials: Trials | null = null;
   /** Серпантин Медеу с таймером и призраком. */
   readonly race: Race | null = null;
   /** Гонка с друзьями по улицам. */
   readonly rally: Rally | null = null;
   readonly quests: Quests | null = null;
-  /** Такси для друзей. */
-  readonly hail: Hail | null = null;
   /** Машины, краска и лицензия игрока. */
   readonly career: Career | null = null;
   /** Штрафы и патруль. */
@@ -80,7 +83,7 @@ export class Simulation {
   readonly cables: readonly CableRide[] = [];
   /** Парк на Кок-Тобе: горки и колесо обозрения. */
   readonly fair: Fairground | null = null;
-  /** Занос за деньги и закись азота. */
+  /** Серия трюков и закись азота. */
   stunts: Stunts | null = null;
   /** Игрок держит гудок. */
   horn = false;
@@ -154,17 +157,17 @@ export class Simulation {
       this.sense();
       this.traffic.fill(this.eye, 22);
       this.people.fill(this.eye);
-      this.taxi = new Taxi(model, model.net, this.people, this.car, (x, z) => this.groundAt(x, z), (x, z) => this.parkedCars!.at(x, z, 0.75), seed);
-      const { purse, places } = this.taxi;
-      this.career = new Career(purse, this.car); this.stunts = new Stunts(this.car, purse);
-      this.rally = new Rally(this.friends, places.router, this.car, (x, z, yaw) => model.roadAt(x, z, yaw));
-      this.quests = new Quests(this.car, this.taxi, this.rally, this.stunts);
-      this.guide = new Guide(places.router, this.car, this.race?.start ?? start);
-      this.hail = new Hail(this.friends, places.router, this.guide, purse);
-      this.police = new Police(model, this.physics, places.router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, purse, seed);
+      const { wallet } = this, router = new Router(model.files.index.graph, model.streets, STREET_CELL);
+      this.career = new Career(wallet, this.car); this.stunts = new Stunts(this.car, wallet, this.traffic.cars, router);
+      this.trials = new Trials(model, router, this.car, this.stunts, wallet, this.driver);
+      this.driver.gift = () => this.career!.gift();
+      this.rally = new Rally(this.friends, router, this.car, (x, z, yaw) => model.roadAt(x, z, yaw));
+      this.quests = new Quests(this.car, wallet, this.rally, this.stunts, this.trials, this.driver);
+      this.guide = new Guide(router, this.car, this.race?.start ?? start);
+      this.police = new Police(model, this.physics, router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, wallet, seed);
       this.theft = new Theft(this.physics, this.car, this.traffic, this.parkedCars!, this.people, this.career, this.police);
       if (this.plane) this.tour = new Tour(model.files.land!.info.airfield.start);
-      if (this.air) this.airlift = new Airlift(this.air, places, seed);
+      if (this.air) this.airlift = new Airlift(this.air, router, seed);
     }
     this.propPrev = new Float32Array(model.props.length * 7);
     this.propCurr = new Float32Array(model.props.length * 7);
@@ -261,10 +264,9 @@ export class Simulation {
     if (!this.carAsleep) car.afterStep();
     this.police?.after(); this.theft?.after();
     if (street) { bodies?.after(dt); this.parkedCars?.after(); }
-    this.race?.step(this.inCar && this.leaving <= 0, !this.taxi || ((this.taxi.phase === 'free' || this.taxi.phase === 'done') && !(this.police?.chasing ?? false)));
+    this.race?.step(this.inCar && this.leaving <= 0, !(this.police?.chasing ?? false));
     this.rally?.step(this.inCar && this.leaving <= 0);
-    this.fares();
-    this.taxi?.step(this.inCar && this.leaving <= 0 && !this.busy, this.clock.night, p.x, p.z);
+    this.trials?.step(this.inCar && this.leaving <= 0 && !(this.race?.on ?? false) && !(this.rally?.on ?? false));
     this.errands();
     // Идём или едем: смотрим, что за место рядом. С воздуха город не открывается.
     this.quests?.step(this.inCar && this.leaving <= 0 && !this.rally?.held, this.inCar || this.onFoot || mode === 'ride', this.clock.night, p.x, p.z);
@@ -277,7 +279,6 @@ export class Simulation {
   }
 
   // ── Гонка, штрафы, задания ──
-  /** Заезд или патруль: новые заказы подождут. */
   /** Время года: сцепление, скорость потока, у патруля то же, что у нас. */
   season: Season = 'summer';
   setSeason(s: Season): void {
@@ -291,51 +292,46 @@ export class Simulation {
     this.car.hold = grip;
     if (this.police) this.police.car.hold = grip;
     if (this.traffic) this.traffic.pace = pace;
-    if (this.taxi) this.taxi.rain = this.weather.rain;
   }
   /** Без штрафов: так выбрано в меню. */
   lawless = false;
-  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || (this.hail?.driving ?? false) || this.atShop() || (this.taxi?.phase === 'free' && ((this.police?.chasing ?? false) || this.guide?.goal != null)); }
+  /** Угнанная машина, заезд или погоня: сейчас не до новых дел. */
+  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || (this.police?.chasing ?? false); }
   private patrol(p: { x: number; z: number }): void {
     const { police, car, walker, race, model } = this;
     if (!police) return;
     const aloft = this.craft !== null || this.mode === 'fall' || this.mode === 'cabin' || this.mode === 'ride';
     police.step(this.inCar && !this.lawless && !(race?.on ?? false) && !(this.rally?.on ?? false) && (model as City).inside(p.x, p.z), p.x, p.z, this.inCar ? car.speed : Math.hypot(walker.vel.x, walker.vel.z), aloft, this.eye);
   }
-  /** Друг зовёт машину или везём друга мы. */
-  private fares(): void {
-    const { hail, taxi, host } = this;
-    if (!hail || !taxi) return;
-    hail.night = this.clock.night; hail.rain = this.weather.rain;
-    const { money } = taxi.purse;
-    hail.step(this.mode === 'ride' ? host!.state.j : 0, host?.car.speed ?? 0, this.player, this.car.pos, this.inCar);
-    if (hail.earned || hail.tips) { taxi.day.money += hail.earned + hail.tips; taxi.day.tips += hail.tips; if (hail.earned) taxi.day.trips++; hail.earned = hail.tips = 0; taxi.version++; }
-    if (taxi.purse.money !== money) taxi.saved++;
-  }
   private errands(): void {
-    const { career, guide, taxi, tour, plane, race } = this;
-    if (!taxi || !career) return;
-    taxi.hauls = career.current === 'offroad';
-    if (guide) { if (taxi.target && guide.goal) guide.stop(); guide.step(this.inCar); }
-    if (tour && plane) { tour.step(plane, this.mode === 'plane'); if (tour.result?.pay) { taxi.purse.money += tour.result.pay; taxi.saved++; tour.result = { pay: 0 }; this.tourPaid = true; } }
+    const { guide, wallet, tour, plane, race } = this;
+    guide?.step(this.inCar);
+    if (tour && plane) { tour.step(plane, this.mode === 'plane'); if (tour.result?.pay) { wallet.earn(tour.result.pay); tour.result = { pay: 0 }; this.tourPaid = true; } }
     if (this.airlift && this.heli) {
       const { pos } = this.heli, p = this.player, sum = this.airlift.step(this.heli, this.mode === 'heli', Math.hypot(pos.x - p.x, pos.z - p.z), CONFIG.sim.step);
-      if (sum > 0) { taxi.purse.money += sum; taxi.saved++; }
+      if (sum > 0) wallet.earn(sum);
     }
     const { rally } = this;
-    if (rally && !rally.paid && rally.prize) { rally.paid = true; taxi.purse.money += rally.prize; taxi.saved++; }
-    if (race?.result && !race.result.paid) { race.result.paid = true; taxi.purse.money += race.result.prize; taxi.saved++; }
+    if (rally && !rally.paid && rally.prize) { rally.paid = true; wallet.earn(rally.prize); if (rally.alone && rally.medal < 3) this.driver.add(CONFIG.driver.medal[rally.medal]!); }
+    if (race?.result && !race.result.paid) { race.result.paid = true; wallet.earn(race.result.prize); if (race.result.medal < 3) this.driver.add(CONFIG.driver.medal[race.result.medal]!); }
+    const prize = this.stunts?.prize ?? null;
+    if (prize && prize !== this.counted) this.driver.add(prize.total / CONFIG.stunts.xp);
+    this.counted = prize;
+    if (this.police?.event === 'lost' && !this.slipped) this.driver.add(CONFIG.driver.escape);
+    this.slipped = this.police?.event === 'lost';
   }
+  private counted: unknown = null;
+  private slipped = false;
   /** За что только что заплатили. Интерфейс читает и сбрасывает. */
   tourPaid = false;
   /** Можно ли сейчас торговаться в автосалоне. */
   atShop(): boolean {
-    const { career, car, walker, taxi } = this;
-    if (!career || !taxi || this.theft?.hot || (taxi.phase !== 'free' && taxi.phase !== 'done') || this.police?.chasing) return false;
+    const { career, car, walker } = this;
+    if (!career || this.theft?.hot || this.police?.chasing) return false;
     return this.inCar ? car.speed < 1.2 && career.near(car.pos.x, car.pos.z) : this.onFoot && career.near(walker.pos.x, walker.pos.z) && career.near(car.pos.x, car.pos.z);
   }
   /** Вести к месту из меню. */
-  lead(place: Place): boolean { const { guide, taxi } = this; return guide !== null && taxi?.target === null && guide.lead(place); }
+  lead(place: Place): boolean { return this.guide?.lead(place) ?? false; }
 
   // ── Канатка и смотровая ──
   /** Высота пола смотровой. */
@@ -629,7 +625,7 @@ export class Simulation {
     if (this.onFoot) {
       if (walker.down > 0) return 'busy';
       const pal = this.pal();
-      if (pal) return this.ride(pal) ? 'ride' : 'order';
+      if (pal && this.ride(pal)) return 'ride';
       if (this.atEdge()) return this.leap();
       const k = this.cable && this.carDistance() > CONFIG.walker.reach ? this.cable.station(walker.pos) : -1;
       if (k >= 0) { if (this.cable!.waiting) { this.cable!.cancel(); return 'busy'; } this.cable!.call(k); return 'queue'; }
@@ -648,7 +644,6 @@ export class Simulation {
       const what = this.reachable();
       if (what === 'own') { this.theft!.back(); this.onFoot = false; walker.leave(); return 'own'; }
       if (what === 'steal') {
-        if (this.taxi && this.taxi.phase !== 'free' && this.taxi.phase !== 'done') return 'order';
         this.race?.stop();
         if (this.carAsleep) { this.carAsleep = false; car.body.setEnabled(true); }
         this.theft!.take(!this.lawless && (this.model as City).inside(walker.pos.x, walker.pos.z));
@@ -675,10 +670,10 @@ export class Simulation {
     }
     return found;
   }
-  /** Сесть к другу. false: свой заказ ещё не закончен, друг не за рулём или мест нет. */
+  /** Сесть к другу. false: друг не за рулём или мест нет. */
   ride(f: Friend): boolean {
-    const { taxi, friends, walker } = this, seat = f.on && !f.away && f.mode === CAR ? friends.room(f) : -1;
-    if (seat < 0 || (taxi && taxi.phase !== 'free' && taxi.phase !== 'done')) return false;
+    const { friends, walker } = this, seat = f.on && !f.away && f.mode === CAR ? friends.room(f) : -1;
+    if (seat < 0) return false;
     this.race?.stop(); this.leaving = 0;
     if (this.onFoot) walker.leave();
     this.host = f; this.pew = seat; this.mode = 'ride';
@@ -747,7 +742,7 @@ export class Simulation {
     this.people?.clear(this.pose.x, this.pose.z, 2.5);
     if (this.carAsleep) { this.carAsleep = false; car.body.setEnabled(true); }
     car.teleport(this.pose);
-    this.taxi?.settle(); this.race?.penalty();
+    this.race?.penalty();
     if (away || (this.onFoot && this.outside(p.x, p.z))) { this.stream(car.pos); this.stepOut(); }
   }
 
@@ -758,16 +753,16 @@ export class Simulation {
     const { car, walker } = this;
     this.leaving = 0; this.cable?.cancel(); this.fair?.cancel(); this.race?.stop(); this.guide?.stop(); this.police?.reset(); this.tour?.stop(); this.airlift?.stop();
     if (this.rally && !this.rally.moving) this.rally.stop();
-    this.hail?.stop();
     if (this.onFoot) walker.leave();
     this.mode = 'car'; this.host = null;
-    this.parkPlane(); this.parkHeli(); this.theft?.reset(); this.stunts?.reset();
+    this.parkPlane(); this.parkHeli(); this.theft?.reset(); this.stunts?.reset(); this.trials?.stop('');
     if (this.carAsleep) { this.carAsleep = false; car.body.setEnabled(true); }
+    // Далеко от прежнего места: потоку и прохожим нужно появиться заново, а не подъезжать издалека.
+    if (Math.hypot(at.x - this.eye.x, at.z - this.eye.z) > 120) this.lively = false;
     this.traffic?.clear(at.x, at.z, 7);
     this.parkedCars?.clear(at.x, at.z, 7);
     this.people?.clear(at.x, at.z, 2.5);
     car.teleport(at);
-    this.taxi?.reset(false);
     if (!seated) this.stepOut();
   }
 

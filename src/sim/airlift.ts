@@ -1,5 +1,6 @@
 import { CONFIG } from '../config';
-import { ofStreet, type Places } from '../world/places';
+import { ofStreet } from '../world/places';
+import type { Router } from '../world/route';
 import { emptySpot } from '../world/route';
 import { makeRandom } from '../world/math';
 import type { Heli } from './heli';
@@ -38,9 +39,9 @@ export class Airlift {
   private readonly rnd: () => number;
   private readonly spot = emptySpot();
   private readonly air: Surroundings;
-  private readonly places: Places;
+  private readonly router: Router;
 
-  constructor(air: Surroundings, places: Places, seed: number) { this.air = air; this.places = places; this.rnd = makeRandom(seed * 131 + 17); }
+  constructor(air: Surroundings, router: Router, seed: number) { this.air = air; this.router = router; this.rnd = makeRandom(seed * 131 + 17); }
 
   get on(): boolean { return this.phase === 'flight'; }
 
@@ -53,7 +54,7 @@ export class Airlift {
     if (this.on) this.broken = why;
     this.phase = 'idle'; this.haul = null; this.unload = 0; this.rest = A.rest;
   }
-  /** Другой заказ вместо этого. */
+  /** Другой рейс вместо этого. */
   another(): void { if (this.phase === 'offer') { this.phase = 'idle'; this.haul = null; this.rest = 0.4; } }
 
   /** aboard: игрок за штурвалом. Возвращает, сколько заработано на этом шаге. */
@@ -115,7 +116,7 @@ export class Airlift {
       for (const r of [5, 8.5]) if (air.roof(x + s * r, z + c * r) > y + 1.4 || air.tree(x + s * r, z + c * r) > y + 1.4) return null;
     }
     if (air.special(x, z, 14)) return null;
-    const { router } = this.places, near = router.snap(x, z, null, this.spot, (q) => q.name !== '' && q.rank < 4) ? router.edges[this.spot.edge]!.name : '';
+    const { router } = this, near = router.snap(x, z, null, this.spot, (q) => q.name !== '' && q.rank < 4) ? router.edges[this.spot.edge]!.name : '';
     return { x, y, z, tall: Math.round(y - air.ground(x, z)), title: near ? `Крыша у ${ofStreet(near)}` : 'Крыша дома' };
   }
   private reach(x: number, z: number, y: number, s: number, c: number): number {

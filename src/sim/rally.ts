@@ -96,7 +96,7 @@ export class Rally {
 
   constructor(friends: Friends, router: Router, car: Car, height: (x: number, z: number, yaw: number) => number) { this.friends = friends; this.router = router; this.car = car; this.height = height; }
 
-  /** Занят гонкой: заказы, патруль и поток машин ждут. */
+  /** Занят гонкой: патруль и поток машин ждут. */
   get on(): boolean { return this.phase !== 'idle' && this.phase !== 'done'; }
   get racing(): boolean { return this.phase === 'run'; }
   /** Для стрелки поворотов: то же, что у навигатора. */

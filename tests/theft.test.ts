@@ -19,7 +19,7 @@ const run = async (sim: Simulation, sec: number, input = still, done = () => fal
 const beside = (sim: Simulation, x: number, z: number, yaw: number, wide: number) => { const s = wide + 0.6; sim.walker.place(x + Math.cos(yaw) * s, city.heightAt(x, z) + 0.2, z - Math.sin(yaw) * s, yaw); };
 async function begin(seed: number): Promise<Simulation> {
   const sim = new Simulation(city, seed);
-  sim.career!.begin(); sim.taxi!.setOpen(false); sim.onFoot = true;
+  sim.career!.begin(); sim.onFoot = true;
   await run(sim, 3);
   return sim;
 }
@@ -82,14 +82,14 @@ describe('угон', () => {
   }, 60000);
 
   it('патруль забирает угнанную и возвращает свою', async () => {
-    const sim = await begin(2), { theft, police, taxi } = sim;
-    taxi!.purse.money = 20000;
+    const sim = await begin(2), { theft, police, wallet } = sim;
+    wallet.money = 20000;
     await carjack(sim);
     expect(await run(sim, 90, still, () => police!.phase === 'stop')).toBe(true);
     const fine = police!.fine;
     police!.pay(); theft!.event = '';
     await run(sim, 1);
-    expect(theft!.event).toBe('seized'); expect(theft!.hot).toBeNull(); expect(sim.car.spec).toBe(CONFIG.cars.cab); expect(taxi!.purse.money).toBe(20000 - fine);
+    expect(theft!.event).toBe('seized'); expect(theft!.hot).toBeNull(); expect(sim.car.spec).toBe(CONFIG.cars.cab); expect(wallet.money).toBe(20000 - fine);
   }, 120000);
 
   it('каждая модель потока едет, тормозит и не переворачивается', async () => {

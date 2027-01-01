@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { CONFIG } from '../config';
-import { BONES, PART, type PeopleMeta } from '../world/bones';
+import { PART, type PeopleMeta } from '../world/bones';
 import type { PackedMesh } from '../world/models';
 import { STEP, wardrobe, type HeroId } from '../world/wardrobe';
 import { clamp, wrapAngle } from '../world/math';
@@ -33,8 +33,6 @@ export class CrowdView {
   private readonly cur: Float32Array;
   private readonly looks: Outfit[] = [];
   private readonly seeds: number[] = [];
-  /** Место пассажира в машине: заполняет вид машины. */
-  readonly seat = new Float32Array(12);
   /** Кресло пилота: заполняет вид самолёта. */
   readonly cabin = new Float32Array(12);
   /** Спина парашютиста, матрица 3×4 строками. */
@@ -47,11 +45,6 @@ export class CrowdView {
   park: { readonly seat: Float32Array } | null = null;
   private readonly sky: SkyStance = { open: 0, dive: 0, bank: 0, swing: 0, brake: 0 };
   private readonly s = emptyStance();
-  /** Кто садится или выходит, его прежняя поза и сколько секунд прошло. */
-  private readonly from = new Float32Array(BONES.length * 12);
-  private shift = -1;
-  private shiftT = 0;
-  private rider = -1;
   private readonly heroRow: number;
   /** За кого играют и во что он одет. */
   private heroLook: Outfit;
@@ -116,7 +109,7 @@ export class CrowdView {
       const row = this.heroRow + 1 + i, worn = g.wear + (g.hero === 'woman' ? 1000 : 0);
       if (g.worn !== worn) { g.worn = worn; const o = (this.guestLooks[i] = this.fit(g.hero, g.wear)); humans.dress(row, o); g.sitting = this.tall(o); }
       const look = this.guestLooks[i]!;
-      s.x = g.x; s.y = g.y; s.z = g.z; s.yaw = g.yaw; s.gait = s.speed = s.fall = s.air = s.hail = s.look = 0; s.time = this.time; s.seed = 0.17 * i;
+      s.x = g.x; s.y = g.y; s.z = g.z; s.yaw = g.yaw; s.gait = s.speed = s.fall = s.air = s.look = 0; s.time = this.time; s.seed = 0.17 * i;
       if (g.kind === 'seat') { s.seat = g.seat; s.hands = g.calm ? 0 : 1; s.steer = g.steer; s.look = g.calm ? Math.sin(this.time * 0.33 + i) * 0.5 : g.steer * 0.35; }
       else if (g.kind === 'sky') s.sky = g.sky;
       else { s.gait = g.gait; s.speed = g.speed; s.fall = g.fall; s.air = g.air; }
@@ -167,31 +160,15 @@ export class CrowdView {
       if (d > 14 && dx * fx + dz * fz < -4 && !(this.behind && d < CONFIG.render.mirrors.people)) continue;
       s.yaw = prev[o + 3]! + wrapAngle(cur[o + 3]! - prev[o + 3]!) * alpha; s.gait = prev[o + 4]! + (cur[o + 4]! - prev[o + 4]!) * alpha;
       s.speed = Math.abs(p.v); s.fall = p.fall; s.fallYaw = p.fallYaw; s.air = 0; s.look = p.look; s.time = this.time; s.seed = (p.id * 0.379) % 1;
-      s.hail = p.hail;
-      // Клиент такси шевелит губами, пока звучит его фраза.
-      s.talk = sim.taxi?.job?.person === p && sim.taxi.quiet < Math.min(4, 0.6 + sim.taxi.speech.text.length * 0.055) ? 1 : 0;
       const look = this.looks[p.id]!;
-      // Зонт есть у двоих из трёх; бегом и с поднятой рукой его не раскрывают.
-      s.umbrella = this.umbrellas.drift(p.id, pours && !p.seat && p.fall < 0.1 && p.hail < 0.1 && s.speed < 2.6 && (p.seed * 0.618) % 1 < 0.66, dt);
-      // Посадка и высадка: поза перетекает за полсекунды, пока дверь открыта.
-      if (p.seat !== (this.rider === p.id)) { this.rider = p.seat ? p.id : -1; this.shift = p.id; this.shiftT = 0; this.humans.recall(p.id, this.from); }
-      if (this.shift === p.id) {
-        if (p.seat || (sim.taxi?.ajar ?? 1) > 0.75 || this.shiftT > 0) this.shiftT += dt;
-        s.turn = Math.min(1, this.shiftT / 0.55); s.from = this.from;
-        if (s.turn >= 1) this.shift = -1;
-      } else { s.from = null; s.turn = 1; }
-      if (p.seat) {
-        s.seat = this.seat; s.look = Math.sin(this.time * 0.31 + p.id) * 0.5;
-        humans.put(p.id, look.body, look.scale, s, d < 13 ? 0 : 1);
-        s.seat = null; s.hail = 0;
-        continue;
-      }
+      // Зонт есть у двоих из трёх; бегом его не раскрывают.
+      s.umbrella = this.umbrellas.drift(p.id, pours && p.fall < 0.1 && s.speed < 2.6 && (p.seed * 0.618) % 1 < 0.66, dt);
       const posed = d < 45 || (this.frame + p.id) % 3 === 0;
       humans.put(p.id, look.body, look.scale, s, d < 13 ? 0 : d < 42 ? 1 : 2, posed);
       if (d < 60) this.ground(s.x, s.y, s.z, 0.95 + p.fall * 0.7);
       if (s.umbrella > 0.02 && d < 160) this.shelter(p.id, p.seed, look, posed);
     }
-    s.umbrella = s.push = s.bank = 0; s.from = null; s.turn = 1; this.umbrellas.end();
+    s.umbrella = s.push = s.bank = 0; this.umbrellas.end();
     const w = sim.walker;
     if (sim.onFoot) {
       this.hero.set(w.prev.x + (w.pos.x - w.prev.x) * alpha, w.prev.y + (w.pos.y - w.prev.y) * alpha, w.prev.z + (w.pos.z - w.prev.z) * alpha);
@@ -200,7 +177,7 @@ export class CrowdView {
       s.x = this.hero.x; s.y = this.hero.y; s.z = this.hero.z; s.yaw = this.heroYaw;
       s.gait = this.was[1]! + (this.now[1]! - this.was[1]!) * alpha; s.fall = this.was[2]! + (this.now[2]! - this.was[2]!) * alpha; s.fallYaw = w.fallYaw;
       this.weigh(w, dt); s.push = this.push; s.bank = this.bank;
-      s.speed = w.speed; s.air = this.air; s.look = s.hail = 0; s.time = this.time; s.seed = 0.4;
+      s.speed = w.speed; s.air = this.air; s.look = 0; s.time = this.time; s.seed = 0.4;
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
       s.push = s.bank = 0;
       if (this.air < 0.9) this.ground(s.x, s.y, s.z, (0.95 + s.fall * 0.7) * (1 - this.air * 0.8));
@@ -214,7 +191,7 @@ export class CrowdView {
     } else if (sim.mode === 'cabin') {
       const { pose, prev } = sim.cable!;
       this.hero.set(prev.x + (pose.x - prev.x) * alpha, prev.y + (pose.y - prev.y) * alpha, prev.z + (pose.z - prev.z) * alpha);
-      s.x = this.hero.x; s.y = this.hero.y + 0.12; s.z = this.hero.z; s.yaw = this.heroYaw = pose.yaw + Math.PI / 2; s.gait = s.speed = s.fall = s.air = s.hail = 0; s.look = Math.sin(this.time * 0.35) * 0.5; s.time = this.time; s.seed = 0.4;
+      s.x = this.hero.x; s.y = this.hero.y + 0.12; s.z = this.hero.z; s.yaw = this.heroYaw = pose.yaw + Math.PI / 2; s.gait = s.speed = s.fall = s.air = 0; s.look = Math.sin(this.time * 0.35) * 0.5; s.time = this.time; s.seed = 0.4;
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
     }
     if (this.driving && sim.inCar) {

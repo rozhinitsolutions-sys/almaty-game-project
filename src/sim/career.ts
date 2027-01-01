@@ -1,14 +1,14 @@
 import { CONFIG, type CarId, type CarSpec } from '../config';
 import { SHOP } from '../world/landmarks';
 import type { Car } from './car';
-import type { Purse } from './taxi';
+import type { Wallet } from './wallet';
 import { PARTS, stockTune, tuned, type Part, type Tune } from './tuning';
 
 const S = CONFIG.shop;
 export const CAR_IDS = Object.keys(S.stock) as CarId[];
 export type Deal = 'ok' | 'poor' | 'have';
 
-/** Гараж игрока: все машины свои с самого начала, у каждой цвет и доработки. Деньги лежат в кошельке такси. */
+/** Гараж игрока: все машины свои с самого начала, у каждой цвет и доработки. Деньги лежат в кошельке. */
 export class Career {
   readonly paint: Record<CarId, number> = { ...S.stock };
   /** Доработки каждой машины. */
@@ -17,11 +17,11 @@ export class Career {
   licence = false;
   /** Меняется с каждой покупкой: экран салона и машина перерисовываются. */
   version = 0;
-  private readonly purse: Purse;
+  private readonly purse: Wallet;
   private readonly car: Car;
   private readonly pose = { x: 0, y: 0, z: 0, yaw: 0 };
 
-  constructor(purse: Purse, car: Car) { this.purse = purse; this.car = car; }
+  constructor(purse: Wallet, car: Car) { this.purse = purse; this.car = car; }
 
   /** Цвет кузова сейчас. */
   get color(): number { return S.paints[this.paint[this.current]]![1]; }
@@ -52,6 +52,8 @@ export class Career {
     this.tune[this.current][p]++; this.drive(this.current);
     return 'ok';
   }
+  /** Первый уровень закиси всем машинам, у которых её нет. */
+  gift(): void { for (const id of CAR_IDS) if (!this.tune[id].nitro) this.tune[id].nitro = 1; this.version++; }
   learn(): Deal {
     if (this.licence) return 'have';
     if (!this.pay(S.licence)) return 'poor';
@@ -74,7 +76,7 @@ export class Career {
     this.licence = licence;
     if (current !== this.current || this.car.spec !== this.spec) this.drive(current); else this.version++;
   }
-  /** Новая игра: сразу за рулём такси. */
+  /** Новая игра: сразу за рулём. */
   begin(): void { this.take('cab'); }
   reset(): void { Object.assign(this.paint, S.stock); this.recall('cab', [], false); }
 }

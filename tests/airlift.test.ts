@@ -17,7 +17,7 @@ const run = (sim: Simulation, fly: FlyInput, seconds: number, until?: () => bool
 
 describe('рейсы на крыши', () => {
   it('робот берёт три рейса подряд, успевает к сроку, садится на метку и получает деньги', async () => {
-    const { sim, h, lift, fly } = board(3), purse = sim.taxi!.purse;
+    const { sim, h, lift, fly } = board(3), purse = sim.wallet;
     for (let n = 1; n <= 3; n++) {
       run(sim, fly, 40, () => lift.phase === 'offer');
       expect(lift.phase).toBe('offer');
@@ -41,7 +41,7 @@ describe('рейсы на крыши', () => {
   }, 60000);
 
   it('авария отменяет рейс без оплаты, следующий заказ приходит на площадке', () => {
-    const { sim, h, lift, fly } = board(4), purse = sim.taxi!.purse, money = purse.money;
+    const { sim, h, lift, fly } = board(4), purse = sim.wallet, money = purse.money;
     run(sim, fly, 40, () => lift.phase === 'offer'); lift.accept();
     h.crash(); run(sim, fly, 0.1);
     expect(lift.on).toBe(false); expect(lift.broken).not.toBe(''); expect(purse.money).toBe(money);

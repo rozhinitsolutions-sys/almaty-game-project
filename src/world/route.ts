@@ -74,7 +74,7 @@ export class Route {
 export class Router {
   readonly edges: readonly GraphEdge[];
   readonly len: Float32Array;
-  /** Узлы, между которыми можно проехать в обе стороны: заказы бывают только там. */
+  /** Узлы, между которыми можно проехать в обе стороны: навигатор ведёт только туда. */
   readonly core: Uint8Array;
   /** Сколько улиц сходится в узле. */
   readonly degree: Uint8Array;

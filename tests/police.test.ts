@@ -28,8 +28,8 @@ describe('штрафы и патруль', () => {
   it('за аварию растёт штраф, патруль догоняет и берёт деньги', async () => {
     const times: number[] = [];
     for (const seed of [1, 2, 3, 4]) {
-      const sim = new Simulation(city, seed), { police, taxi } = sim, still = { ...emptyInput(), handbrake: true }, log: PoliceEvent[] = [];
-      sim.onFoot = false; taxi!.setOpen(false); taxi!.purse.money = 10000;
+      const sim = new Simulation(city, seed), { police, wallet } = sim, still = { ...emptyInput(), handbrake: true }, log: PoliceEvent[] = [];
+      sim.onFoot = false; wallet.money = 10000;
       police!.charge(5000, 'crash');
       const t = await until(sim, 75, () => still, () => police!.phase === 'stop', log);
       times.push(t);
@@ -37,7 +37,7 @@ describe('штрафы и патруль', () => {
       expect(log).toContain('called');
       // Подъехал, а не врезался: нас с места не сдвинули.
       expect(sim.car.speed).toBeLessThan(1);
-      expect(police!.pay()).toBe(true); expect(taxi!.purse.money).toBe(10000 - 5000); expect(police!.fine).toBe(0);
+      expect(police!.pay()).toBe(true); expect(wallet.money).toBe(10000 - 5000); expect(police!.fine).toBe(0);
       expect(await until(sim, 60, () => still, () => police!.phase === 'calm')).toBeLessThan(60);
       expect(police!.fine).toBe(0);
     }
@@ -45,16 +45,16 @@ describe('штрафы и патруль', () => {
   }, 120000);
 
   it('не дождался ответа: выписывает штраф сам и освобождает улицу', async () => {
-    const sim = new Simulation(city, 2), { police, taxi } = sim, still = { ...emptyInput(), handbrake: true }, log: PoliceEvent[] = [];
-    sim.onFoot = false; taxi!.setOpen(false); taxi!.purse.money = 10000;
+    const sim = new Simulation(city, 2), { police, wallet } = sim, still = { ...emptyInput(), handbrake: true }, log: PoliceEvent[] = [];
+    sim.onFoot = false; wallet.money = 10000;
     police!.charge(5000, 'crash');
     await until(sim, 75, () => still, () => police!.phase === 'stop', log);
     expect(await until(sim, P.write + 40, () => still, () => police!.phase === 'calm', log)).toBeLessThan(P.write + 40);
-    expect(log).toContain('paid'); expect(taxi!.purse.money).toBe(5000);
+    expect(log).toContain('paid'); expect(wallet.money).toBe(5000);
   }, 60000);
   it('от патруля можно оторваться на свободной улице', async () => {
-    const sim = new Simulation(city, 5), { police, taxi } = sim, bot = new Cabby(sim, 24), log: PoliceEvent[] = [];
-    sim.onFoot = false; taxi!.setOpen(false);
+    const sim = new Simulation(city, 5), { police } = sim, bot = new Cabby(sim, 24), log: PoliceEvent[] = [];
+    sim.onFoot = false;
     sim.career!.recall('sport', [], false);
     sim.lead(sim.guide!.places[0]!);
     await until(sim, 8, () => bot.drive(), () => false);
@@ -66,8 +66,8 @@ describe('штрафы и патруль', () => {
   }, 120000);
 
   it('наезд на стоящую машину и тротуар замечают, чужой удар в нас нет', async () => {
-    const sim = new Simulation(city, 3), { police, car, taxi, traffic } = sim, log: PoliceEvent[] = [];
-    sim.onFoot = false; taxi!.setOpen(false);
+    const sim = new Simulation(city, 3), { police, car, traffic } = sim, log: PoliceEvent[] = [];
+    sim.onFoot = false;
     await until(sim, 6, () => ({ ...emptyInput(), handbrake: true }), () => false, log);
     expect(log).toEqual([]);
     // Врезаемся в ближайшую машину потока.
