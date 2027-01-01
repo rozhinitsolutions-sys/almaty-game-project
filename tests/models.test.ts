@@ -33,7 +33,7 @@ describe('модели', () => {
       expect(tris[0]).toBeLessThan(/^hero/.test(b.id) ? 14000 : 9000); expect(tris[1]).toBeLessThan(2200); expect(tris[2]).toBeLessThan(650);
       const m = meshes.get(`${b.id}0`)!, n = m.position.length / 3;
       expect(m.uv!.length).toBe(n * 2);
-      for (let i = 0; i < n; i++) { expect(m.extra![i * 4]).toBeLessThan(BONES.length); expect(m.extra![i * 4 + 3]).toBeLessThanOrEqual(PART.hat); }
+      for (let i = 0; i < n; i++) { expect(m.extra![i * 4]).toBeLessThan(BONES.length); expect(m.extra![i * 4 + 3]).toBeLessThanOrEqual(PART.lash); }
       // Ничего не торчит под землёй и над головой.
       let lo = 9, hi = -9; for (let i = 1; i < m.position.length; i += 3) { lo = Math.min(lo, m.position[i]!); hi = Math.max(hi, m.position[i]!); }
       expect(lo).toBeGreaterThan(-0.02); expect(hi).toBeLessThan(b.height + 0.16);

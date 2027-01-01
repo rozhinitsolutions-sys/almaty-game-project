@@ -21,6 +21,8 @@ export interface Stance {
   air: number;
   /** Поворот головы, рад. */
   look: number;
+  /** 0..1: говорит. */
+  talk: number;
   /** Вес тела: наклон вперёд при разгоне (назад при торможении) и вбок в повороте, рад. */
   push: number; bank: number;
   /** Своё время: дыхание и переминание. */
@@ -45,7 +47,7 @@ export interface Stance {
 }
 /** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
 export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
-export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, push: 0, bank: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
+export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, talk: 0, push: 0, bank: 0, time: 0, seed: 0, hail: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
 
 const N = BONES.length;
 /** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
@@ -94,6 +96,26 @@ const footLow = (b: number, j: readonly number[], toe: number) => {
   return Math.min(y(j[0]!, 0, j[2]! - 0.055), y(j[0]!, 0, j[2]! + toe));
 };
 
+const LIDS = BONES.indexOf('lids'), EYE_L = BONES.indexOf('eyeL'), EYE_R = BONES.indexOf('eyeR'), JAW = BONES.indexOf('jaw');
+/** Насколько опускается веко, чтобы глаз закрылся, рад. */
+const SHUT = 0.64;
+const chance = (k: number, seed: number) => { const v = Math.sin(k * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+/** Моргание 0..1: раз в 2–6 секунд, закрывается вдвое быстрее, чем открывается, иногда дважды подряд. */
+export function blink(time: number, seed: number): number {
+  const t = time + seed * 50, k = Math.floor(t / 3.6), d = t - k * 3.6 - chance(k, seed) * 2.6, one = (q: number) => (q < 0 || q > 0.26 ? 0 : q < 0.08 ? q / 0.08 : q < 0.11 ? 1 : (0.26 - q) / 0.15);
+  return Math.max(one(d), chance(k + 0.5, seed) > 0.8 ? one(d - 0.34) : 0);
+}
+/** Лицо: веки, взгляд и рот. Взгляд перескакивает с места на место и опережает поворот головы. */
+function face(s: Stance, joints: readonly (readonly number[])[]): void {
+  const t = s.time + s.seed * 31, k = Math.floor(t / 1.9), f = clamp((t - k * 1.9) / 0.06, 0, 1);
+  const side = clamp(lerp(chance(k - 1, s.seed) - 0.5, chance(k, s.seed) - 0.5, f) * 0.42 + s.look * 0.3, -0.42, 0.42), up = lerp(chance(k - 0.7, s.seed) - 0.5, chance(k + 0.3, s.seed) - 0.5, f) * 0.14;
+  const shut = Math.max(blink(s.time, s.seed), s.fall > 0.7 ? 1 : 0);
+  bone(LIDS, joints[LIDS]!, euler(lerp(up * 0.8, SHUT, shut), 0, 0));
+  bone(EYE_L, joints[EYE_L]!, euler(up, side, 0)); bone(EYE_R, joints[EYE_R]!, euler(up, side, 0));
+  const say = s.talk > 0 ? s.talk * Math.max(0, Math.sin(s.time * 17) * 0.55 + Math.sin(s.time * 10.7 + 1) * 0.45) : 0;
+  bone(JAW, joints[JAW]!, euler(say * 0.13, 0, 0));
+}
+
 /** Сидит на заднем сиденье: колени согнуты, руки на бёдрах, голова чуть качается вместе с машиной. */
 function sit(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
   const J = (i: number) => joints[i]!, m = s.seat!, k = Math.min(scale, 1), p = J(0), breathe = Math.sin(s.time * 1.7 + s.seed * 9) * 0.008;
@@ -110,6 +132,7 @@ function sit(s: Stance, joints: readonly (readonly number[])[], scale: number): 
     if (s.grip) reach(arm, elbow, hand, a, e, J(hand), s.grip, side > 0 ? 0 : 3, side, m);
   }
   if (s.headless) for (const b of [3, 4]) { const o = b * 12, j = J(3), q = 24, x = M[q]! * j[0]! + M[q + 1]! * j[1]! + M[q + 2]! * j[2]! + M[q + 3]!, y = M[q + 4]! * j[0]! + M[q + 5]! * j[1]! + M[q + 6]! * j[2]! + M[q + 7]!, z = M[q + 8]! * j[0]! + M[q + 9]! * j[1]! + M[q + 10]! * j[2]! + M[q + 11]!; M.fill(0, o, o + 12); M[o + 3] = x; M[o + 7] = y; M[o + 11] = z; }
+  face(s, joints);
 }
 
 const A3 = new Float64Array(3), B3 = new Float64Array(3), W3 = new Float64Array(3);
@@ -160,6 +183,7 @@ function sky(s: Stance, joints: readonly (readonly number[])[], scale: number): 
     bone(knee, J(knee), euler(lerp(lerp(0.95, 0.2, k.dive), 0.42, o) + flap * 3 * side, 0, 0));
     bone(foot, J(foot), euler(0.55, 0, 0));
   }
+  face(s, joints);
 }
 
 /** Ставит тело в позу и пишет матрицы в poseMatrices. joints — суставы этого тела, scale — рост. */
@@ -214,6 +238,7 @@ function stand(s: Stance, joints: readonly (readonly number[])[], scale: number)
     bone(knee, J(knee), euler(k, 0, 0));
     bone(foot, J(foot), euler(-leg(ph, WALK_FOOT, RUN_FOOT) - (h + k) * 0.0 + air * 0.45 + lie * 0.5 - idle * (1 - lie) * (h + k), side * (0.12 + (bend ? 0.1 : 0)) * (1 - run), slide / 0.85));
   }
+  face(s, joints);
   // Таз опускается так, чтобы нижняя стопа стояла на земле; на бегу между шагами есть полёт.
   const low = Math.min(footLow(15, J(15), 0.17), footLow(16, J(16), 0.17));
   const hop = run * go * Math.max(0, Math.sin(phase * 2 - 0.9)) * 0.055;

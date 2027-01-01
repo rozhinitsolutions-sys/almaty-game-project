@@ -1,8 +1,8 @@
-/** Упрощённый скелет человека: номера костей общие для сборщика и анимации. */
-export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'footL', 'footR'] as const;
-export const PARENT: readonly number[] = [-1, 0, 1, 2, 3, 2, 2, 5, 6, 7, 8, 0, 0, 11, 12, 13, 14];
+/** Упрощённый скелет человека: номера костей общие для сборщика и анимации. Верхние веки — одна кость на оба глаза: оси глаз лежат на одной прямой. */
+export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'armR', 'elbowL', 'elbowR', 'handL', 'handR', 'legL', 'legR', 'kneeL', 'kneeR', 'footL', 'footR', 'lids', 'eyeL', 'eyeR', 'jaw'] as const;
+export const PARENT: readonly number[] = [-1, 0, 1, 2, 3, 2, 2, 5, 6, 7, 8, 0, 0, 11, 12, 13, 14, 4, 4, 4, 4];
 /** Из чего сделана вершина. top, bottom, shoes, hair и hat перекрашиваются, plain и eye остаются как на рисунке. */
-export const PART = { skin: 0, top: 1, bottom: 2, shoes: 3, hair: 4, plain: 5, eye: 6, hat: 7 } as const;
+export const PART = { skin: 0, top: 1, bottom: 2, shoes: 3, hair: 4, plain: 5, eye: 6, hat: 7, lash: 8 } as const;
 /** Сторона рисунка одного человека, пикселей: все рисунки лежат друг под другом. */
 export const PEOPLE_ATLAS = 1024;
 /** Данные людей рядом с сетками: суставы каждого тела, м, рост и пол. */

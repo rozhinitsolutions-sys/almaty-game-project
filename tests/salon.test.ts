@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/config';
 import { fitOf } from '../src/render/cockpit';
 import { emptyStance, pose, poseMatrices } from '../src/render/pose';
+import { BONES } from '../src/world/bones';
 import { CAR_SHAPES } from '../src/world/carShapes';
 import { cleanWear, STEP, wardrobe } from '../src/world/wardrobe';
 
@@ -15,7 +16,7 @@ describe('салон и одежда', () => {
   });
   it('кисти достают до руля, длина рук не меняется', () => {
     // Простой скелет: только плечо, локоть и кисть важны.
-    const J = Array.from({ length: 17 }, () => [0, 0, 0]); J[1] = [0, 0.15, 0]; J[2] = [0, 0.3, 0]; J[3] = [0, 0.5, 0]; J[4] = [0, 0.6, 0];
+    const J = Array.from({ length: BONES.length }, () => [0, 0, 0]); J[1] = [0, 0.15, 0]; J[2] = [0, 0.3, 0]; J[3] = [0, 0.5, 0]; J[4] = [0, 0.6, 0];
     for (const [s, a, e, h] of [[1, 5, 7, 9], [-1, 6, 8, 10]] as const) { J[a] = [s * 0.18, 0.45, 0]; J[e] = [s * 0.36, 0.24, 0]; J[h] = [s * 0.52, 0.05, 0]; }
     const s = emptyStance(); s.seat = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0); s.grip = Float32Array.of(0.17, 1.4, 0.42, -0.17, 1.4, 0.42); s.headless = true;
     pose(s, J, 1);

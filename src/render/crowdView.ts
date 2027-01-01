@@ -157,6 +157,7 @@ export class CrowdView {
     humans.begin(); this.umbrellas.begin(); this.feet.count = 0;
     const pours = sim.weather.rain > 0.3;
     const cam = camera.position, f = camera.matrixWorld.elements, fx = -f[8]!, fz = -f[10]!;
+    s.talk = 0;
     if (sim.people) for (const p of sim.people.list) {
       const o = p.id * STRIDE;
       if (!p.on || cur[o]! > 1e8) continue;
@@ -167,6 +168,8 @@ export class CrowdView {
       s.yaw = prev[o + 3]! + wrapAngle(cur[o + 3]! - prev[o + 3]!) * alpha; s.gait = prev[o + 4]! + (cur[o + 4]! - prev[o + 4]!) * alpha;
       s.speed = Math.abs(p.v); s.fall = p.fall; s.fallYaw = p.fallYaw; s.air = 0; s.look = p.look; s.time = this.time; s.seed = (p.id * 0.379) % 1;
       s.hail = p.hail;
+      // Клиент такси шевелит губами, пока звучит его фраза.
+      s.talk = sim.taxi?.job?.person === p && sim.taxi.quiet < Math.min(4, 0.6 + sim.taxi.speech.text.length * 0.055) ? 1 : 0;
       const look = this.looks[p.id]!;
       // Зонт есть у двоих из трёх; бегом и с поднятой рукой его не раскрывают.
       s.umbrella = this.umbrellas.drift(p.id, pours && !p.seat && p.fall < 0.1 && p.hail < 0.1 && s.speed < 2.6 && (p.seed * 0.618) % 1 < 0.66, dt);

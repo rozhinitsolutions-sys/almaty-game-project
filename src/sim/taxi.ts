@@ -93,7 +93,7 @@ export class Taxi {
   private idle = 0;
   private away = 0;
   private lost = 0;
-  private quiet = 0;
+  quiet = 0;
   private spoken = -1;
   private jolt = 0;
   private against = 0;
