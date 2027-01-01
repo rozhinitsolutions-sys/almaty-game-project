@@ -16,7 +16,7 @@ export const KIND_SPECS: readonly CarSpec[] = CONFIG.traffic.kinds.map((k, i): C
   return {
     ...base, name, mass: m, yawInertia: base.yawInertia * mass * (k.length / 4.5) ** 2, cgToFront: front, cgToRear: -rear, cgHeight: base.cgHeight * tall,
     halfTrack: c.front[3]![0] - 0.115, wheelRadius: c.wheel, rideHeight: ride, halfSize: { x: w - 0.02, y, z: k.length / 2 - 0.05 }, roof: k.height, offroad: big ? 0.5 : i === 2 ? 0.2 : 0,
-    look: { shape: c.id, seat: base.look.seat, sign: base.look.sign, hood: [k.height * 0.4, 0.6], voice },
+    look: { shape: c.id, seat: base.look.seat, sign: base.look.sign, hood: [k.height * 0.4, 0.6], voice: { ...base.look.voice, pipe: base.look.voice.pipe / voice, intake: base.look.voice.intake * voice } },
     engine: { ...base.engine, peakTorque: base.engine.peakTorque * power }, brakeForce: base.brakeForce * mass,
   };
 });

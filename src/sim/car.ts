@@ -79,6 +79,8 @@ export class Car {
   powerSlide = 0;
 
   private steerInput = 0;
+  /** Скорость руля: он трогается и останавливается плавно. */
+  private steerRate = 0;
   /** Насколько нажаты педали. */
   private gas = 0;
   private pedal = 0;
@@ -146,7 +148,7 @@ export class Car {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.drivetrain.reset();
     for (const w of this.wheels) w.load = 1;
-    this.gas = this.pedal = this.steerInput = this.steerAngle = this.roll = this.pitch = this.rollVel = this.pitchVel = this.powerSlide = 0;
+    this.gas = this.pedal = this.steerInput = this.steerRate = this.steerAngle = this.roll = this.pitch = this.rollVel = this.pitchVel = this.powerSlide = 0;
     this.pOut.ax = this.pOut.ay = 0;
     this.expected.x = this.expected.y = this.expected.z = 0;
     this.reversing = false;
@@ -204,8 +206,13 @@ export class Car {
     const dir = beta < 0 ? -1 : 1;
     const wanted = dir * Math.max(0, ps.baseAngle - dir * this.steerInput * ps.steerAngle);
     const pathRate = pOut.ay / Math.max(6, Math.hypot(this.vx, this.vy));
-    pIn.yawTarget = pathRate + ps.angleGain * (beta - wanted);
-    pIn.yawAssist = this.handbrake ? 0 : ps.yawGain * this.powerSlide;
+    const slideRate = pathRate + ps.angleGain * (beta - wanted), slideGain = ps.yawGain * this.powerSlide;
+    // Пока машина не в заносе, она поворачивает за рулём и не виляет, когда его отпустили.
+    const st = CONFIG.driving.steady, v = Math.max(this.vx, 1), most = (st.most * CONFIG.sim.gravity * spec.tire.frontGrip * gripF) / v;
+    const steadyRate = clamp((v * Math.tan(this.steerAngle)) / (spec.cgToFront + spec.cgToRear), -most, most);
+    const steadyGain = st.gain * (1 - this.powerSlide) * smoothstep(st.from[0]!, st.from[1]!, this.vx) * (1 - smoothstep(st.slide[0]!, st.slide[1]!, Math.abs(beta)));
+    pIn.yawAssist = this.handbrake ? 0 : slideGain + steadyGain;
+    pIn.yawTarget = pIn.yawAssist > 0 ? (slideRate * slideGain + steadyRate * steadyGain) / pIn.yawAssist : 0;
     pIn.steer = this.steerAngle;
     pIn.brake = this.brake;
     pIn.handbrake = this.handbrake;
@@ -309,8 +316,13 @@ export class Car {
     const { steer, tire } = this.spec;
     const returning = Math.abs(target) < Math.abs(this.steerInput) || target * this.steerInput < 0;
     const { calm } = CONFIG.driving, slow = 1 - calm.loss * clamp((this.vx - calm.from) / calm.over, 0, 1) * (1 - this.powerSlide) * (returning ? 0.5 : 1);
-    const rate = (returning ? steer.returnRate : steer.rate) * slow * dt;
-    this.steerInput += clamp(target - this.steerInput, -rate, rate);
+    // В городских поворотах руль крутят быстро, на трассе понемногу.
+    const { hand } = CONFIG.driving, quick = hand.turn[0]! + (hand.turn[1]! - hand.turn[0]!) * smoothstep(hand.from[0]!, hand.from[1]!, this.vx);
+    const w = (returning ? steer.returnRate * hand.back : steer.rate * quick) * slow;
+    // Клавишу отпустили: рука не докручивает руль по инерции, короткое касание остаётся коротким.
+    if (returning && this.steerRate * this.steerInput > 0) this.steerRate *= Math.exp(-CONFIG.driving.release * dt);
+    this.steerRate += (w * w * (target - this.steerInput) - 2 * w * this.steerRate) * dt;
+    this.steerInput = clamp(this.steerInput + this.steerRate * dt, -1, 1);
 
     const v = Math.max(this.vx, 0);
     const base = this.spec.cgToFront + this.spec.cgToRear;

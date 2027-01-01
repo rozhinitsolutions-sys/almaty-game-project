@@ -85,8 +85,8 @@ export async function driveAll(sim: Simulation, edges: readonly GraphEdge[], spe
         const want = Math.min(speed * Math.max(0.3, 1 - Math.abs(a) * 1.3), bend > 0.7 ? 4.2 : bend > 0.35 ? 7.5 : speed);
         input.throttle = car.vx < want ? Math.min(1, (want - car.vx) * 0.5 + 0.1) : 0;
         input.brake = car.vx > want + 1.5 ? 0.5 : 0;
-        // Упёрся на повороте: сдать назад, как сделал бы водитель.
-        if (back > 0) { back--; input.throttle = 0; input.brake = 1; input.steer = -Math.sign(a); }
+        // Упёрся на повороте: сдать назад, как сделал бы водитель. Зажало между машинами — назад по прямой.
+        if (back > 0) { back--; input.throttle = 0; input.brake = 1; input.steer = tries % 2 ? -Math.sign(a) : 0; }
         sim.step(input);
         each?.();
         steps++;

@@ -29,7 +29,8 @@ function drive(spec: CarSpec) {
   for (let i = 0; i < 6; i++) run(0.7, { throttle: 0.4, steer: i % 2 ? -1 : 1 }, () => { lean = Math.max(lean, Math.abs(car.roll)); up = Math.min(up, car.upright); });
   start(65, 5, -90, 1); run(0.2, { steer: 1 }); run(0.35, { steer: 1, handbrake: true });
   for (let i = 0; i < 150; i++) { run(1 / 60, { throttle: 1, steer: 0.7 }); angle = Math.max(angle, Math.abs(car.driftAngle)); }
-  run(2.5, { throttle: 0.1 });
+  // Дольше нельзя: на скорости машина доезжает до ограждения площадки.
+  run(1.6, { throttle: 0.1 });
   return { height, sixty, hundred, stop, lean: lean * DEG, up, angle: angle * DEG, after: Math.abs(car.driftAngle) * DEG };
 }
 

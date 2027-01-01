@@ -13,6 +13,7 @@ import { grab } from '../world/progress';
 import { unpackModels, type PackedMesh } from '../world/models';
 import { CityView } from './city';
 import type { Panel } from './cockpit';
+import { Helm } from './helm';
 import { CarView } from './carView';
 import { CAR_SHAPES } from './cars';
 import { nearestKind } from '../sim/theft';
@@ -216,11 +217,13 @@ export class View {
 
   /** Что показывают приборы в салоне. Улицу, радио и карту кладёт игра. */
   readonly panel: Panel = { kmh: 0, rpm: 0, red: 6500, gear: 'N', steer: 0, beam: 0, hand: false, hours: 12, radio: '', street: '', km: 48210, map: null };
+  /** Руль и руки на нём. */
+  private readonly helm = new Helm();
   private fill(dt: number): void {
     const { panel: p, sim } = this, { car } = sim, k = 1 - Math.exp(-14 * dt), v = Math.abs(car.vx);
     p.kmh += (v * 3.6 - p.kmh) * k; p.rpm += (car.drivetrain.rpm - p.rpm) * k; p.red = car.spec.engine.redlineRpm; p.km += (v * dt) / 1000;
     p.gear = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : String(car.drivetrain.gear + 1);
-    p.steer = (car.steerAngle / car.spec.steer.maxAngle) * 2.2; p.hand = car.handbrake; p.hours = sim.clock.hours; p.beam = sim.beam === 1 ? 2 : sim.beam === 2 ? 0 : U.night.value > 0.25 ? 1 : 0;
+    p.steer = this.helm.turn; p.hand = car.handbrake; p.hours = sim.clock.hours; p.beam = sim.beam === 1 ? 2 : sim.beam === 2 ? 0 : U.night.value > 0.25 ? 1 : 0;
   }
   private hosted: CarView | null = null;
   private readonly noise: THREE.Texture;
@@ -455,10 +458,11 @@ export class View {
     this.race?.update(alpha, sim.car.spec.look.shape);
     this.car.hero = this.crowd.driving = sim.inCar && this.chase.mode !== 'hood';
     const cab = (this.crowd.inside = sim.inCar && this.chase.mode === 'cab' && !this.scenic);
+    this.helm.update((sim.host?.car ?? sim.car).steerAngle, dt);
     if (cab) this.fill(dt);
     this.car.indoors(cab ? this.panel : null, night, dt);
     this.crowd.behind = this.glancing; if (this.traffic) this.traffic.behind = this.glancing;
-    if (this.car.hero) { this.crowd.steer = sim.car.steerAngle / sim.car.spec.steer.maxAngle; this.car.driverSeat(this.crowd.wheel, this.crowd.sitting); if (cab) { this.car.grips(this.crowd.grip, this.panel.steer); this.car.eyes(this.eye); } }
+    if (this.car.hero) { this.crowd.steer = clamp(this.helm.turn / 3, -1, 1); this.car.driverSeat(this.crowd.wheel, this.crowd.sitting); if (cab) { this.car.grips(this.crowd.grip, this.helm); this.car.eyes(this.eye); } }
     this.car.door(!sim.inCar, dt);
     this.trials?.update(sim.eye.x, sim.eye.z);
     this.props.update(alpha);
@@ -481,7 +485,7 @@ export class View {
     if (this.hosted && this.hosted !== host) this.hosted.indoors(null, night, dt);
     if ((this.hosted = host)) {
       const { car } = sim.host!, p = this.panel, k = 1 - Math.exp(-8 * dt); p.kmh += (Math.abs(car.vx) * 3.6 - p.kmh) * k; p.red = car.spec.engine.redlineRpm; p.rpm = 900 + ((p.kmh % 45) / 45) * p.red * 0.55; p.gear = car.reversing ? 'R' : p.kmh < 2 ? 'N' : String(Math.min(5, 1 + Math.floor(p.kmh / 45)));
-      p.steer = (car.steerAngle / car.spec.steer.maxAngle) * 2.2; p.hand = car.handbrake; p.hours = clock.hours; p.beam = night > 0.25 ? 1 : 0; host!.indoors(p, night, dt);
+      p.steer = this.helm.turn; p.hand = car.handbrake; p.hours = clock.hours; p.beam = night > 0.25 ? 1 : 0; host!.indoors(p, night, dt);
     }
     if (lift) { const m = this.crowd.cabin, up = this.crowd.sitting - 0.1; lift.pew(sim.pew, m, this.crowd.sitting); this.eye.set(m[3]! + m[1]! * up + m[2]! * -0.08, m[7]! + m[5]! * up + m[6]! * -0.08, m[11]! + m[9]! * up + m[10]! * -0.08); }
     if (sim.stunts?.burning) this.car.flames(glows, dt);

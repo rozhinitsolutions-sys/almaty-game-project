@@ -1,4 +1,4 @@
-import type { CONFIG } from '../config';
+import { CONFIG } from '../config';
 import { cleanName } from '../sim/friends';
 import { cleanWear, type HeroId } from '../world/wardrobe';
 import type { Quality } from '../render/view';
@@ -9,9 +9,9 @@ import type { WeatherMode } from '../sim/weather';
 import type { FlyMode } from '../sim/plane';
 
 export type CrowdSize = keyof typeof CONFIG.render.crowds;
-export interface Settings { /** Звуки и отклик меню. */ clicks: 'on' | 'off'; /** Имя для друзей. */ name: string; hero: HeroId; /** Во что одет каждый герой: номер из src/world/wardrobe.ts. */ wear: Record<HeroId, number>; fpsLimit: 30 | 60; quality: Quality; shadows: 'full' | 'simple'; grass: 'on' | 'off'; crowd: CrowdSize; volume: number; time: Clock['mode']; flight: FlyMode; pitch: 'stick' | 'plain'; air: Daylight['air']; season: Season; weather: WeatherMode; law: 'on' | 'off'; /** Громкость радио в машине. */ radio: number; station: number }
+export interface Settings { /** Звуки и отклик меню. */ clicks: 'on' | 'off'; /** Имя для друзей. */ name: string; hero: HeroId; /** Во что одет каждый герой: номер из src/world/wardrobe.ts. */ wear: Record<HeroId, number>; fpsLimit: 30 | 60; quality: Quality; shadows: 'full' | 'simple'; grass: 'on' | 'off'; crowd: CrowdSize; volume: number; time: Clock['mode']; flight: FlyMode; pitch: 'stick' | 'plain'; air: Daylight['air']; season: Season; weather: WeatherMode; law: 'on' | 'off'; /** Громкость радио в машине. */ radio: number; dial: number }
 const KEY = 'almaty.settings.v1';
-const DEFAULTS: Settings = { name: '', hero: 'man', wear: { man: 0, woman: 0 }, fpsLimit: 60, quality: 'auto', shadows: 'full', grass: 'on', crowd: 'full', volume: 1, clicks: 'on', time: 'flow', flight: 'arcade', pitch: 'stick', air: 'flow', season: 'summer', weather: 'flow', law: 'on', radio: 0.6, station: 0 };
+const DEFAULTS: Settings = { name: '', hero: 'man', wear: { man: 0, woman: 0 }, fpsLimit: 60, quality: 'auto', shadows: 'full', grass: 'on', crowd: 'full', volume: 1, clicks: 'on', time: 'flow', flight: 'arcade', pitch: 'stick', air: 'flow', season: 'summer', weather: 'flow', law: 'on', radio: 0.6, dial: 4 };
 
 export function loadSettings(): Settings {
   try {
@@ -34,7 +34,7 @@ export function loadSettings(): Settings {
       weather: raw.weather === 'clear' || raw.weather === 'rain' ? raw.weather : 'flow',
       law: raw.law === 'off' ? 'off' : 'on',
       radio: typeof raw.radio === 'number' ? Math.min(1, Math.max(0, raw.radio)) : 0.6,
-      station: raw.station === 1 || raw.station === 2 || raw.station === 3 ? raw.station : 0,
+      dial: typeof raw.dial === 'number' && Number.isInteger(raw.dial) && raw.dial >= 0 && raw.dial <= CONFIG.radio.stations.length ? raw.dial : 4,
       time: raw.time === 'day' || raw.time === 'night' ? raw.time : 'flow',
     };
   } catch {

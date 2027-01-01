@@ -19,7 +19,7 @@ export interface CarSpec {
   /** Вездеход: насколько рыхлая земля и арык не мешают, 0..1. */
   offroad: number;
   /** Силуэт из src/world/carShapes.ts, место пассажира, проблесковые огни (высота, вперёд), камера на капоте от середины кузова и высота голоса мотора. */
-  look: { shape: string; seat: readonly [number, number, number]; sign: readonly [number, number]; hood: readonly [number, number]; voice: number };
+  look: { shape: string; seat: readonly [number, number, number]; sign: readonly [number, number]; hood: readonly [number, number]; /** Голос мотора: цилиндры, неровность вспышек, длина выпуска в метрах, хрип, впуск и яркость, 0..1. */ voice: { cylinders: number; uneven: number; pipe: number; rasp: number; intake: number; open: number } };
   engine: {
     peakTorque: number;
     idleRpm: number;
@@ -53,7 +53,7 @@ export interface CarSpec {
     maxAngle: number;
     /** Насколько можно вывернуть руль сверх предела сцепления. */
     gripMargin: number;
-    /** Скорость поворота руля, рад/с. */
+    /** Скорость поворота руля, долей полного хода в секунду. */
     rate: number;
     returnRate: number;
     /** Автоматическое контрруление в заносе, 0..1. */
@@ -93,7 +93,7 @@ const oldSedan: CarSpec = {
   halfSize: { x: 0.8, y: 0.36, z: 2.08 },
   roof: 1.42,
   offroad: 0,
-  look: { shape: 'classic', seat: [0.34, 0.545, -0.7], sign: [1.425, -0.36], hood: [0.5, 0.62], voice: 1 },
+  look: { shape: 'classic', seat: [0.34, 0.545, -0.7], sign: [1.425, -0.36], hood: [0.5, 0.62], voice: { cylinders: 4, uneven: 0.34, pipe: 3.1, rasp: 1, intake: 0.5, open: 0.5 } },
   engine: {
     peakTorque: 205,
     idleRpm: 850,
@@ -133,7 +133,7 @@ const oldSedan: CarSpec = {
 const cab: CarSpec = {
   name: 'Кобыз 1.5', mass: 1170, yawInertia: 1780, cgToFront: 1.26, cgToRear: 1.36, cgHeight: 0.54, halfTrack: 0.735, wheelRadius: 0.31, rideHeight: 0.66,
   halfSize: { x: 0.85, y: 0.39, z: 2.2 }, roof: 1.5, offroad: 0,
-  look: { shape: 'cab', seat: [-0.36, 0.6, -0.86], sign: [1.505, -0.42], hood: [0.5, 0.6], voice: 1.06 },
+  look: { shape: 'cab', seat: [-0.36, 0.6, -0.86], sign: [1.505, -0.42], hood: [0.5, 0.6], voice: { cylinders: 4, uneven: 0.12, pipe: 2.7, rasp: 0.55, intake: 0.7, open: 0.22 } },
   engine: { ...oldSedan.engine, peakTorque: 178, redlineRpm: 6300, upshiftRpm: 5600, downshiftRpm: 2300, gears: [3.75, 2.2, 1.48, 1.1, 0.86], finalDrive: 4.1, efficiency: 0.91, shiftTime: 0.24, coastBrake: 620 },
   driveFront: 1, brakeForce: 12500, brakeFrontShare: 0.68,
   tire: { ...oldSedan.tire, frontGrip: 1.1, rearGrip: 1.16, frontStiffness: 9.5 },
@@ -147,7 +147,7 @@ const cab: CarSpec = {
 const offroad: CarSpec = {
   name: 'Аркар 4×4', mass: 2050, yawInertia: 3500, cgToFront: 1.38, cgToRear: 1.4, cgHeight: 0.74, halfTrack: 0.81, wheelRadius: 0.41, rideHeight: 0.96,
   halfSize: { x: 0.95, y: 0.5, z: 2.24 }, roof: 1.92, offroad: 0.85,
-  look: { shape: 'offroad', seat: [0.4, 0.93, -0.84], sign: [1.925, -0.2], hood: [0.52, 0.6], voice: 0.74 },
+  look: { shape: 'offroad', seat: [0.4, 0.93, -0.84], sign: [1.925, -0.2], hood: [0.52, 0.6], voice: { cylinders: 8, uneven: 0.42, pipe: 3.9, rasp: 0.8, intake: 0.9, open: 0.36 } },
   engine: { peakTorque: 430, idleRpm: 720, redlineRpm: 5200, upshiftRpm: 4500, downshiftRpm: 1900, gears: [3.7, 2.3, 1.55, 1.15, 0.86, 0.68], reverseGear: 3.6, finalDrive: 4.1, efficiency: 0.86, shiftTime: 0.3, coastBrake: 1300 },
   driveFront: 0.48, brakeForce: 19000, brakeFrontShare: 0.62,
   tire: { frontGrip: 0.98, rearGrip: 1.04, frontStiffness: 7.5, rearStiffness: 9, shape: 1.35, slideGrip: 0.6, handbrakeGrip: 0.66 },
@@ -161,7 +161,7 @@ const offroad: CarSpec = {
 const sport: CarSpec = {
   name: 'Жебе GT', mass: 1340, yawInertia: 2050, cgToFront: 1.375, cgToRear: 1.375, cgHeight: 0.44, halfTrack: 0.86, wheelRadius: 0.372, rideHeight: 0.565,
   halfSize: { x: 0.97, y: 0.34, z: 2.12 }, roof: 1.17, offroad: 0,
-  look: { shape: 'coupe', seat: [-0.4, 0.4, -0.22], sign: [1.165, -0.2], hood: [0.42, 0.55], voice: 0.94 },
+  look: { shape: 'coupe', seat: [-0.4, 0.4, -0.22], sign: [1.165, -0.2], hood: [0.42, 0.55], voice: { cylinders: 6, uneven: 0.1, pipe: 1.9, rasp: 1.15, intake: 1.1, open: 0.85 } },
   engine: { peakTorque: 440, idleRpm: 950, redlineRpm: 8200, upshiftRpm: 7600, downshiftRpm: 3600, gears: [3.1, 2.1, 1.6, 1.28, 1.05, 0.86], reverseGear: 3.2, finalDrive: 4.1, efficiency: 0.92, shiftTime: 0.09, coastBrake: 900 },
   driveFront: 0, brakeForce: 18500, brakeFrontShare: 0.6,
   tire: { frontGrip: 1.34, rearGrip: 1.44, frontStiffness: 11, rearStiffness: 13, shape: 1.42, slideGrip: 0.56, handbrakeGrip: 0.7 },
@@ -173,7 +173,7 @@ const sport: CarSpec = {
 };
 /** Патрульный вездеход: тот же «Аркар», но с мотором посильнее и цепкими шинами. */
 const patrol: CarSpec = {
-  ...offroad, name: 'Патруль', mass: 1900, look: { ...offroad.look, voice: 0.8 },
+  ...offroad, name: 'Патруль', mass: 1900, look: { ...offroad.look, voice: { cylinders: 6, uneven: 0.2, pipe: 3.3, rasp: 0.6, intake: 0.8, open: 0.3 } },
   engine: { ...offroad.engine, peakTorque: 560 }, brakeForce: 23000,
   tire: { ...offroad.tire, frontGrip: 1.12, rearGrip: 1.22 }, steer: { ...offroad.steer, rate: 3.6, returnRate: 5 },
   powerSlide: { ...offroad.powerSlide, rearLoss: 0.04 },
@@ -194,6 +194,12 @@ export const CONFIG = {
     gas: [4.5, 9], brake: [7, 14],
     /** На скорости руль крутят медленнее: с какой скорости, на скольких м/с до предела и насколько. */
     calm: { from: 12, over: 28, loss: 0.45 },
+    /** Руль трогается и останавливается плавно: во сколько раз частота его хода выше steer.rate (в городе и на трассе, между скоростями from, м/с) и returnRate. */
+    hand: { turn: [4.8, 2.4], from: [7, 18], back: 4.2 },
+    /** Как быстро рука останавливает руль, когда клавишу отпустили, 1/с. */
+    release: 30,
+    /** Машина сама гасит рыскание: сила, 1/с, с какой скорости, м/с, при каком угле заноса отпускает и доля предела сцепления в повороте. */
+    steady: { gain: 7, from: [6, 16], slide: [0.14, 0.26], most: 0.94 },
     /** Сколько сцепления теряет ось, когда поворот перекладывает вес на внешние колёса: спереди и сзади. */
     sideways: [0.13, 0.1],
     /** Догруженное колесо держит лучше, но не вдвое: доля прибавки и предел. */
@@ -785,9 +791,21 @@ export const CONFIG = {
     /** Во сколько раз светлеет картинка там, где неба почти не видно. */
     adapt: 2.5,
   },
+  /** Радио: станции, их записи (`public/data/track-*.bin`, готовит `tools/build-music.py`) и длина в секундах. theme — музыка экрана старта. */
+  radio: {
+    stations: [
+      { name: 'Степной ветер', tracks: [['kui', 124], ['foothills', 137]] },
+      { name: 'Арбат после полуночи', tracks: [['arbat', 139], ['rain', 134]] },
+      { name: 'Пятая передача', tracks: [['drive', 133], ['bypass', 132]] },
+      { name: 'Проспект', tracks: [['avenue', 132], ['block', 140]] },
+    ] as readonly { name: string; tracks: readonly (readonly [string, number])[] }[],
+    theme: 'theme', themeLevel: 0.5,
+  },
   audio: {
     /** Радио и сирена. */
     radio: 0.5, siren: 0.16,
+    /** Качение шин, отзвук улицы и тоннеля, срез верхов в салоне, Гц. */
+    roll: 0.2, street: 0.13, tunnel: 0.75, cabin: 2400,
     chime: 0.16, master: 0.7, engine: 0.5, skid: 0.34, wind: 0.3, impact: 0.8,
     /** Город: гул вдали, проезжающие машины, сигналы, шаги, птицы днём и сверчки ночью. */
     hum: 0.16, pass: 0.5, horn: 0.2, step: 0.3, birds: 0.05, crickets: 0.012, rain: 0.2,

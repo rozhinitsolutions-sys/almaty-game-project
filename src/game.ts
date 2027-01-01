@@ -116,7 +116,7 @@ export class Game {
     this.input = new Input(host);
     this.input.onAction = (a) => this.action(a);
     this.input.onGesture = () => this.audio.unlock();
-    const feel = new Feel((cue, rate) => this.audio.menu(cue, rate), () => this.settings.clicks === 'on');
+    const feel = new Feel((cue, rate) => { this.audio.menu(cue, rate); if (this.intro && cue !== 'hover') this.audio.theme(true); }, () => this.settings.clicks === 'on');
     if (isTouch()) { this.touch = new Touch(this.input, (a) => this.action(a)); }
     document.getElementById('menu-share')!.addEventListener('click', () => { void this.invite(0); });
     this.hud = new Hud(this.settings, {
@@ -419,7 +419,7 @@ export class Game {
       this.setting = false;
       if (this.stopped) return;
     }
-    this.intro = this.paused = this.audio.paused = false;
+    this.intro = this.paused = this.audio.paused = false; this.audio.theme(false);
     document.body.classList.remove('intro');
     this.hud.before(false);
     this.applySettings();
@@ -458,6 +458,7 @@ export class Game {
     if (this.probe) { if (!this.paused) { const d = this.nobody.drive; d.throttle = this.sim.car.speed < this.pace ? 0.7 : 0; this.advance(dt, d, this.nobody.walk, this.nobody.fly); } }
     else if (this.intro) { if (!this.paused) this.idle(dt); } else if (!this.paused) this.advance(dt, this.input.drive, this.input.walk, this.input.fly);
     if (!this.probe) this.online.frame(now, !this.intro);
+    this.audio.cabin = this.view.chase.mode === 'cab' || this.sim.mode === 'ride';
     this.audio.update(this.sim, this.view.chase.heading, dt);
     this.view.render();
     this.probe?.add(elapsed, performance.now() - began);
@@ -513,7 +514,7 @@ export class Game {
     this.nav?.update(sim.inCar);
     if (this.wallet?.update(dt) && !this.done?.money) this.audio.cheer('coins');
     this.map?.update(view.chase.heading, dt);
-    view.panel.radio = this.settings.radio ? STATIONS[this.settings.station] ?? '' : '';
+    view.panel.radio = this.settings.radio ? STATIONS[this.settings.dial - 1] ?? '' : '';
     // Сразу после оплаты и раз в полминуты.
     if (sim.career && (this.saveTimer += dt, sim.wallet.saved !== this.savedVersion || this.saveTimer > 30)) this.save();
     this.notices(dt);
@@ -856,10 +857,10 @@ export class Game {
 
   private tune(): void {
     if (!this.sim.inCar) return;
-    this.settings.station = (this.settings.station + 1) % 4;
+    this.settings.dial = (this.settings.dial + 1) % (STATIONS.length + 1);
     saveSettings(this.settings);
-    this.audio.station = this.settings.station;
-    this.hud.station(this.settings.station ? `♪ ${STATIONS[this.settings.station - 1]!}` : 'Радио выключено');
+    this.audio.station = this.settings.dial;
+    this.hud.station(this.settings.dial ? `♪ ${STATIONS[this.settings.dial - 1]!}` : 'Радио выключено');
   }
 
   private recovered(): void {
@@ -893,7 +894,7 @@ export class Game {
     this.tune3d(true);
     this.view.crowd.become(this.settings.hero, this.settings.wear[this.settings.hero]);
     this.audio.volume = this.settings.volume;
-    this.audio.radio = this.settings.radio; this.audio.station = this.settings.station;
+    this.audio.radio = this.settings.radio; this.audio.station = this.settings.dial;
     this.sim.clock.mode = this.settings.time;
     this.sim.setSeason(this.settings.season); this.sim.lawless = this.settings.law === 'off'; this.view.season(this.settings.season); document.body.dataset.season = this.settings.season;
     this.sim.weather.mode = this.settings.weather;

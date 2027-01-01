@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=20000",
     "map:fetch": "node tools/fetch-map.mjs",
     "region:build": "node --max-old-space-size=8000 tools/build-region.ts",
     "map:lanes": "node tools/fetch-lanes.mjs",

@@ -7,6 +7,7 @@ import type { PackedMesh } from '../world/models';
 import { carMaterial, contactMaterial, type DoorInputs, glassMaterial, packedGeometry } from './cars';
 import { caliperGeometry, rimOf, wheelGeometry, wheelMaterial } from './wheels';
 import { Cockpit, type Panel } from './cockpit';
+import type { Helm } from './helm';
 import type { Glows } from './glow';
 import { showParts } from './showcar';
 import { SHOW } from '../world/showcar';
@@ -152,12 +153,12 @@ export class CarView {
   get cabin(): Cockpit | null { const s = this.suit.salon; return s?.group.visible ? s : null; }
   /** Глаза водителя в мире. */
   eyes(out: THREE.Vector3): void { const f = (this.suit.salon ?? this.furnish(this.suit)).fit; out.copy(f.eye); out.y -= this.car.spec.rideHeight; out.applyEuler(this.shell.rotation).applyQuaternion(this.quaternion).add(this.position); }
-  /** Куда ложатся кисти: левая и правая, точки в мире. Руки идут за рулём и перехватывают его на крутом повороте. */
-  grips(out: Float32Array, steer: number): void {
-    const f = (this.suit.salon ?? this.furnish(this.suit)).fit, held = Math.max(-0.7, Math.min(0.7, steer)), v = this.p2;
-    for (const [i, side] of [[0, 1], [3, -1]] as const) {
-      const a = side * 1.38 - held, x = Math.sin(a) * 0.182, y = Math.cos(a) * 0.182;
-      v.set(x + side * 0.045, y - 0.045, -0.06).applyAxisAngle(AXIS, f.tilt).add(f.wheel); v.y -= this.car.spec.rideHeight;
+  /** Куда ложатся кисти: левая и правая, точки в мире. Запястье ниже и снаружи обода, при перехвате кисть отходит к водителю. */
+  grips(out: Float32Array, helm: Helm): void {
+    const f = (this.suit.salon ?? this.furnish(this.suit)).fit, v = this.p2;
+    for (const h of helm.hands) {
+      const i = h.side > 0 ? 0 : 3, a = h.at, x = Math.sin(a) * 0.182, y = Math.cos(a) * 0.182;
+      v.set(x + h.side * 0.045, y - 0.045, -0.06 - helm.off(h)).applyAxisAngle(AXIS, f.tilt).add(f.wheel); v.y -= this.car.spec.rideHeight;
       v.applyEuler(this.shell.rotation).applyQuaternion(this.quaternion).add(this.position); out[i] = v.x; out[i + 1] = v.y; out[i + 2] = v.z;
     }
   }
