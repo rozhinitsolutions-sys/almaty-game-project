@@ -86,7 +86,8 @@ export class Post {
         const n = normalize(cross(dx, dy)).toVar(), v = normalize(c.negate()).toVar();
         // Чуть ближе к камере: плоские поверхности не затеняют сами себя.
         c.addAssign(v.mul(z.mul(0.0012))); c.addAssign(n.mul(z.mul(0.0018)));
-        const radius = float(P.aoRadius).add(z.mul(0.035)).min(P.aoRadiusFar).toVar();
+        // У самой камеры (салон) радиус маленький: иначе тесное помещение чернеет целиком.
+        const radius = float(P.aoRadius).add(z.mul(0.035)).min(P.aoRadiusFar).min(z.mul(P.aoNear)).toVar();
         const reach = radius.div(z.mul(this.lens.y).mul(2)).mul(this.half.y).min(this.half.y.mul(0.16)).toVar();
         const turn = interleavedGradientNoise(screenCoordinate.xy).toVar(), shift = fract(turn.mul(7.31).add(0.37)).toVar();
         const sum = float(0).toVar();

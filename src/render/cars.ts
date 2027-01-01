@@ -91,9 +91,11 @@ function layout(c: CarShape) {
   // Наклон поверхности не проверяем: у верхнего края стекла он уже как у крыши, а где кончается стекло, знает развёртка.
   const pane = max(between(p.z, w1[0] - 0.14, w0[0] + 0.03), between(p.z, r0[0] - 0.03, r1[0] + 0.14)).mul(high), end = max(pane, step(n.y, 0.68)), front = step(0, p.z);
   const us = vec2(p.z.div(MAP.span).add(0.5), p.y.div(MAP.span)), ut = vec2(p.z.div(MAP.span).add(0.5), abs(p.x).add(MAP.side + MAP.pad).div(MAP.span)), ue = vec2(abs(p.x).add(mix(float(MAP.rear), float(0), front)).add(MAP.pad).div(MAP.span), p.y.add(MAP.side + MAP.top).div(MAP.span));
-  const m = texture(shapeMap(c), mix(mix(ut, ue, end), us, side) as unknown as V2) as unknown as V4, R = MAP.reach;
+  const at = (uv: unknown): V4 => texture(shapeMap(c), uv as V2) as unknown as V4, m = at(mix(mix(ut, ue, end), us, side)), R = MAP.reach;
+  // Стенки ниш и загнутые края фар смотрят вбок и вверх: для них рисунок берётся с вида спереди и сзади.
+  const face = at(ue), zs = c.side.map((v) => v[0]), tip = max(step(Math.max(...zs) - 0.42, p.z), step(p.z, Math.min(...zs) + 0.3)).mul(step(p.y, w0[1] - 0.06)), lit = tip.mul(step(0.1, a.z)), pit = tip.mul(step(c.sill + 0.02, p.y));
   // Стекло спереди и сзади хранится с большим размахом: там шире уплотнитель.
-  return { p, n, px, side, end: end.mul(side.oneMinus()), front, glass: m.r.sub(0.5).mul(2).mul(R).mul(mix(float(1), float(1.8), end.mul(side.oneMinus()))), gap: m.g.mul(R), lamp: m.b.sub(0.5).mul(2).mul(R), black: m.a.sub(0.5).mul(2).mul(R) };
+  return { p, n, px, side, end: end.mul(side.oneMinus()), front, glass: m.r.sub(0.5).mul(2).mul(R).mul(mix(float(1), float(1.8), end.mul(side.oneMinus()))), gap: m.g.mul(R), lamp: mix(m.b, min(m.b, face.b), lit).sub(0.5).mul(2).mul(R), black: mix(m.a, min(m.a, face.a.sub(0.06)), pit).sub(0.5).mul(2).mul(R) };
 }
 /** Открытая дверь: side 1 слева и −1 справа, row 0 передняя, on — вынута ли она из кузова. */
 export interface DoorInputs { side: F; row: F; on: F }
@@ -107,6 +109,8 @@ function doorMask(c: CarShape, d: DoorInputs, p: V3, shell: F): F {
   const outer = max(shell.mul(step(0.35, abs(p.x))), step(wide - 0.075, abs(p.x)));
   return one.mul(step(low, p.y)).mul(outer).mul(step(0, p.x.mul(d.side)));
 }
+/** Только самый нос: дальше та же отметка на развёртке значит пороги. */
+const tipOf = (c: CarShape, p: V3): F => step(Math.max(...c.side.map((v) => v[0])) - 0.42, p.z);
 /** Край стекла: чёрная кайма внутри лобового, у боковых узкая. */
 const rim = (c: CarShape, end: F): F => c.id === 'classic' ? float(0.002) : mix(float(0.004), float(0.02), end);
 
@@ -134,11 +138,13 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   // Фонари: тёмный корпус, светящийся контур, отражатели, поворотник снаружи.
   const span = (l: readonly (readonly [number, number])[]) => { const xs = l.map((v) => v[0]), ys = l.map((v) => v[1]); return l.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y: (Math.min(...ys) + Math.max(...ys)) / 2, h: Math.max(...ys) - Math.min(...ys) } : { x0: 9, x1: 9.1, y: 0, h: 0.1 }; };
   const H = span(c.head), T = span(c.tail), ax = abs(p.x), outline = band(q.lamp.add(0.017), 0.0045), headL = lampAny.mul(front), tailL = lampAny.mul(front.oneMinus());
-  const cup = (k: number) => { const r = length(vec2(ax.sub(H.x0 + (H.x1 - H.x0) * k), p.y.sub(H.y + (k - 0.5) * 0.05))).div(H.h * 0.36); return { ring: smoothstep(1.02, 0.96, r).mul(smoothstep(0.78, 0.84, r)), eye: smoothstep(0.8, 0.74, r) }; }, c1 = cup(0.3), c2 = cup(0.68), rings = max(c1.ring, c2.ring), eyes = max(c1.eye, c2.eye);
+  // Тёмный корпус, одна линза с узким ободком, рядом рифлёный отражатель, по низу светлая полоса ходовых огней.
+  const ld = vec2(ax.sub(H.x0 + (H.x1 - H.x0) * 0.52), p.y.sub(H.y)).div(H.h * 0.33), lr = length(ld), rings = smoothstep(1.03, 0.99, lr).mul(smoothstep(0.92, 0.96, lr)), eyes = smoothstep(0.93, 0.89, lr), glint = smoothstep(0.34, 0.08, length(ld.sub(vec2(-0.25, 0.34)))).mul(0.8).add(smoothstep(0.12, 0.0, abs(lr.sub(0.68))).mul(smoothstep(0.15, 0.6, ld.y.negate())).mul(0.35)),
+    flutes = sin(ax.mul(330)).mul(0.5).add(0.5).mul(smoothstep(0.006, 0.002, px)).mul(0.5).add(0.5), cups = smoothstep(-0.012, -0.02, q.lamp).mul(smoothstep(1.16, 1.22, lr));
   const amberT = classic ? step(0.625, ax) : step(T.x1 - 0.075, ax).mul(step(T.y - T.h * 0.05, p.y)), whiteT = classic ? step(ax, 0.455) : float(0), split = classic ? max(band(ax.sub(0.625), 0.003), band(ax.sub(0.455), 0.003)) : float(0);
   const ribs = sin(p.x.mul(520)).mul(0.5).add(0.5).mul(smoothstep(0.006, 0.002, px));
   const amberF = step(H.x1 - 0.06, ax).mul(step(p.y, H.y - H.h * 0.12)), isLeft = step(0, p.x), turn = mix(i.right, i.left, isLeft);
-  const headC = mix(mix(mix(vec3(0.05), vec3(0.2), smoothstep(H.y - H.h * 0.5, H.y + H.h * 0.5, p.y)), vec3(0.34), rings), vec3(0.09, 0.105, 0.13), eyes), tailC = mix(mix(vec3(0.36, 0.008, 0.008), vec3(0.4, 0.11, 0.01), amberT), vec3(0.42), whiteT).mul(outline.mul(1.1).add(0.5)).mul(smoothstep(T.y - T.h * 0.55, T.y + T.h * 0.5, p.y).mul(0.7).add(0.65)).mul(band(p.y.sub(T.y - T.h * 0.12), 0.006).mul(0.75).oneMinus()).mul(ribs.mul(0.35).add(0.75)).mul(split.oneMinus());
+  const headC = mix(mix(mix(mix(vec3(0.012), vec3(0.16, 0.165, 0.175).mul(flutes).mul(smoothstep(H.y - H.h * 0.6, H.y + H.h * 0.5, p.y).mul(0.9).add(0.35)), cups), vec3(0.5), rings), mix(vec3(0.01, 0.014, 0.024), vec3(0.6, 0.68, 0.8), glint), eyes), vec3(0.62), outline.mul(step(p.y, H.y))) as unknown as V3, tailC = mix(mix(vec3(0.36, 0.008, 0.008), vec3(0.4, 0.11, 0.01), amberT), vec3(0.42), whiteT).mul(outline.mul(1.1).add(0.5)).mul(smoothstep(T.y - T.h * 0.55, T.y + T.h * 0.5, p.y).mul(0.7).add(0.65)).mul(band(p.y.sub(T.y - T.h * 0.12), 0.006).mul(0.75).oneMinus()).mul(ribs.mul(0.35).add(0.75)).mul(split.oneMinus());
   const eyeDot = max(dot(normalWorld as unknown as V3, normalize(cameraPosition.sub(positionWorld))), 0), beam = pow(eyeDot, 2);
   const emissive: V3 = WHITE.mul(headL).mul(i.head).mul(eyes.mul(9).add(rings.mul(1.6)).add(outline.mul(1.1)).add(0.22)).mul(beam.mul(0.8).add(0.3))
     .add(WHITE.mul(headL).mul(outline).mul(step(p.y, H.y)).mul(i.head.mul(0.5).add(0.05)).mul(U.night.oneMinus()))
@@ -155,20 +161,23 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const seam = mix(float(1), smoothstep(0.0, 0.14, abs(fract(p.x.mul(9.5)).sub(0.5))).mul(0.4).add(0.6), smoothstep(0.02, 0.006, px)), coat3 = hashed(i.seed.mul(91.7)), hairC = mix(vec3(0.012, 0.009, 0.007), vec3(0.055, 0.03, 0.016), step(0.7, fract(i.seed.mul(33.1))));
   const row = floor(fract(i.seed.mul(57.3)).mul(PLATES.length)), plateC = texture(plateMap(), vec2(e.z, float(1).sub(row.add(e.w.oneMinus()).div(PLATES.length))) as unknown as V2).rgb;
   const pick = (list: readonly (readonly [F, V3])[], other: V3): V3 => list.reduce<V3>((o, [k, v]) => mix(o, v, k), other);
+  // Решётка и нижний воздухозаборник: соты в глубине, по верхней решётке светлые планки и ободок.
+  const g0 = c.grille.map((v) => v[1]), mesh = fill(q.black.add(0.012)).mul(q.front).mul(step(c.sill + 0.03, p.y)).mul(step(0.05, p.z)).mul(shell).mul(tipOf(c, p)), far = smoothstep(0.004, 0.0012, px), hx = p.x.mul(38), hy = p.y.mul(66), cell = sin(hx.mul(Math.PI)).mul(sin(hy.mul(Math.PI))), comb = mix(float(0.4), smoothstep(0.1, 0.32, abs(cell)).oneMinus(), far);
+  const upper = step(Math.min(...g0) - 0.01, p.y).mul(step(p.y, Math.max(...g0) + 0.01)).mul(classic ? 0 : 1), slat = mesh.mul(upper).mul(smoothstep(0.2, 0.13, abs(fract(p.y.sub(Math.min(...g0)).div((Math.max(...g0) - Math.min(...g0)) / 3)).sub(0.5)))), frame = classic ? float(0) : band(q.black.add(0.004), 0.0055).mul(upper).mul(q.front).mul(shell).mul(tipOf(c, p)).mul(step(0.05, p.z)), bright = max(slat.mul(0.4), frame);
   const albedo = pick([
-    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust)], [gap, vec3(0.004)], [headL, headC.mul(0.42)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.02, c.windshield[0][1] + 0.05, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
+    [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust.mul(tipOf(c, p).mul(step(c.sill + 0.03, p.y)).oneMinus()))], [mesh, mix(vec3(0.003), vec3(0.075), comb.mul(slat.oneMinus()))], [gap, vec3(0.004)], [headL, headC.mul(0.42)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.16, c.windshield[0][1] - 0.1, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
     [is(PART.black), vec3(0.018)], [is(PART.seat), seatC.mul(seam)], [is(PART.trim), vec3(0.022)], [is(PART.skin), vec3(0.42, 0.25, 0.17)], [is(PART.cloth), coat3], [is(PART.hair), hairC], [lens, bowl.mul(0.35)], [is(PART.plate), plateC.mul(0.85)], [is(PART.amber), vec3(0.5, 0.14, 0.012)], [is(PART.tissue), vec3(0.75)], [is(PART.well), vec3(0.02, 0.018, 0.016)], ...(cut ? [] : [[pane, vec3(0.012, 0.014, 0.016)]] as const),
   ], vec3(0.02)).mul(max(is(PART.chrome), max(trimC, is(PART.mirror))).oneMinus());
   const chrome = max(max(is(PART.chrome), trimC), is(PART.mirror)), glassy = max(max(lampAny, lens), cut ? float(0) : pane), shine = painted.mul(dust.mul(0.9).oneMinus()).mul(cap.oneMinus());
-  const f0 = pick([[painted, body.mul(metal).mul(0.95).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [glassy, vec3(0.05).add(headC.mul(headL).mul(0.2))], [lens, bowl.mul(0.55)]], vec3(0.03));
-  const rough = pick1([[painted, mix(mix(float(0.5), float(0.31), flakes), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [is(PART.plate), float(0.4)]], float(0.75));
+  const f0 = pick([[painted, body.mul(metal).mul(0.95).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [bright, vec3(0.62, 0.63, 0.65)], [glassy, vec3(0.05).add(headC.mul(headL).mul(0.35))], [lens, bowl.mul(0.55)]], vec3(0.03));
+  const rough = pick1([[painted, mix(mix(float(0.5), float(0.31), flakes), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [bright, float(0.16)], [is(PART.plate), float(0.4)]], float(0.75));
   const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, within ? mix(float(0.5), float(1.15), within) as unknown as F : float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
   const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(within ? albedo.mul(vec3(1.12, 1, 0.86)).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(inner).mul(within).mul(0.75) as unknown as V3 : vec3(0)).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
   // Дверь рисует та же сетка: кузов пропускает её место, створка оставляет только его.
   const gone = door ? (leaf ? doorMask(c, door, p, shell).oneMinus() : doorMask(c, door, p, shell).mul(door.on)) : float(0);
   // Камера в салоне: простые сиденья и панель уступают место подробным.
   const [w0, w1] = c.windshield, behind = step(p.z, float(w0[0] - 0.02).add(p.y.sub(w0[1]).mul((w1[0] - w0[0]) / (w1[1] - w0[1])))), simple = max(max(is(PART.seat), is(PART.trim)), max(is(PART.black), is(PART.chrome)).mul(step(abs(p.x), wide - 0.16)).mul(step(c.sill + 0.12, p.y)).mul(step(Math.min(...SEATS[c.id]!) - 0.3, p.z))).mul(behind);
-  mat.maskNode = max(max(hole, gone), within ? max(simple, is(PART.mirror)).mul(within) : float(0)).lessThan(0.99) as never;
+  mat.maskNode = max(max(hole, gone), within ? max(max(simple, is(PART.mirror)), inner.mul(step(w0[1] + 0.02, p.y)).mul(step(SEATS[c.id]![0]! - 0.1, p.z))).mul(within) : float(0)).lessThan(0.99) as never;
   mat.maskShadowNode = max(hole, gone).lessThan(0.5) as never;
   return mat;
 }

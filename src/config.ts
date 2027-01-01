@@ -728,7 +728,7 @@ export const CONFIG = {
     fogDensity: 0.00075,
     /** Обработка кадра. */
     post: {
-      aoRadius: 1.1, aoRadiusFar: 4.5, aoFar: 160, aoPower: 1.55,
+      aoRadius: 1.1, aoRadiusFar: 4.5, /** Радиус затенения вблизи: доля расстояния до камеры. */ aoNear: 0.22, aoFar: 160, aoPower: 1.55,
       bloomLevels: 6, bloomMax: 60, bloomSpread: 0.72, bloomDay: 0.035, bloomNight: 0.085,
       vignette: 0.42,
       /** Усиление мелких деталей. */
