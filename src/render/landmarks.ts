@@ -1,10 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { snowed, snowOn } from './seasons';
-import { vec4, abs, attribute, float, floor, modelWorldMatrix, fract, frontFacing, fwidth, hash, length, max, mix, normalize, positionLocal, positionWorld, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3, min, sin } from 'three/tsl';
+import { dot, vec4, abs, attribute, float, floor, modelWorldMatrix, fract, frontFacing, fwidth, hash, length, max, mix, normalize, positionLocal, positionWorld, smoothstep, step, texture, transformNormalToView, uniform, varying, vec2, vec3, min, sin } from 'three/tsl';
 import type { City } from '../world/city';
 import type { CabinPose, Cableway } from '../world/cableway';
 import type { CableRide } from '../sim/cable';
 import type { Fairground } from '../sim/fairground';
+import { litShare } from './facade';
 import { ParkView } from './parkView';
 import { FINISH, Modeller, type Sign } from '../world/modeller';
 import { around, bounce, fresnel, lampLight, openSky, U, type F, type V3 } from './light';
@@ -141,18 +142,30 @@ function material(noise: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const show = mix(mix(vec3(0.02, 0.1, 0.5), vec3(0.9, 0.16, 0.3), wave), vec3(1, 0.7, 0.12), wash.mul(wave)) as unknown as V3;
   c = mix(c, vec3(0.02, 0.02, 0.025), screen);
   const dark = mix(vec3(0.022, 0.028, 0.034), mix(vec3(0.2, 0.16, 0.12), vec3(0.09, 0.1, 0.12), fract(seed.mul(7))).mul(smoothstep(0.95, 0.15, q.y).mul(0.7).add(0.4)), shop) as unknown as V3;
-  c = mix(c, dark, glass);
+  // Стекло башен: каждое полотно стоит чуть под своим углом и слегка выгнуто, поэтому отражение дробится. Издалека случайность переходит к группам стёкол.
+  const tower = is(FINISH.glass), level = max(px.x, px.y).mul(5).max(1).log2(), l0 = floor(level), bunch = (l: F): F => { const k = l.exp2().add(0.01).floor(); return hash(floor(cell.x.div(k)).add(400).add(floor(cell.y.div(k)).mul(57)).add(floor(n0.x.mul(3).add(5)).mul(911)).add(l.mul(1777))); };
+  const own = mix(mix(bunch(l0), bunch(l0.add(1)), fract(level)), seed, sharp).toVar() as unknown as F, along = normalize(vec3(n.z, 0, n.x.negate()).add(vec3(1e-4, 0, 0))) as unknown as V3;
+  const bow = q.sub(0.5).mul(0.02).mul(sharp), np = normalize(n.add(along.mul(own.sub(0.5).mul(0.026).add(bow.x)).mul(tower)).add(vec3(0, 1, 0).mul(fract(own.mul(13)).sub(0.5).mul(0.02).add(bow.y)).mul(tower))) as unknown as V3;
+  // За стеклом тёмный офис, на части окон опущены шторы, между этажами закрашенная полоса.
+  const hue = base.div(dot(base, vec3(0.3, 0.6, 0.1)).max(0.05)) as unknown as V3, strip = tower.mul(mix(float(0.24), smoothstep(px.y.negate(), px.y, float(0.24).sub(q.y)), sharp)), drop = fract(own.mul(7.7)).mul(0.6).add(0.3);
+  const blind = tower.mul(step(0.62, fract(own.mul(31)))).mul(mix(float(0.5), smoothstep(px.y.negate(), px.y, q.y.sub(drop)), sharp));
+  const body = mix(mix(hue.mul(own.mul(0.03).add(0.022)), vec3(0.3, 0.29, 0.27), blind.mul(0.6)), hue.mul(0.075), strip) as unknown as V3;
+  c = mix(c, mix(dark, body, tower), glass);
   c = snowed(c, snowOn(noise, n.y as unknown as F, is(FINISH.ice).add(is(FINISH.gold)).clamp(0, 1).oneMinus().mul(0.92)));
   mat.colorNode = c;
   const gold = is(FINISH.gold), steel = is(FINISH.steel, FINISH.scales), icy = is(FINISH.ice);
   mat.metalnessNode = gold.mul(0.9).add(steel.mul(0.15));
   mat.roughnessNode = mix(mix(mix(mix(float(0.88), float(0.24), gold), float(0.5), steel), float(0.12), icy), float(0.08), glass);
   mat.normalNode = transformNormalToView(n);
-  const open = openSky(float(0), n), gaze = view.negate(), bent = gaze.sub(n.mul(n.dot(gaze).mul(2))) as unknown as V3, mirror = around(noise, normalize(bent) as unknown as V3).mul(fresnel(n, view, 0.05)).mul(glass.mul(0.9));
+  const open = openSky(float(0), n), gaze = view.negate(), bent = gaze.sub(np.mul(np.dot(gaze).mul(2))) as unknown as V3;
+  // Покрытие отражает заметно и подкрашивает отражение, но полным зеркалом стекло не становится даже под острым углом.
+  const edge = fresnel(np, view, 0), coat = mix(mix(vec3(1), hue, 0.28).mul(own.mul(0.5).add(0.75)), vec3(1), tower.oneMinus()), mirror = around(noise, normalize(bent) as unknown as V3).mul(mix(edge.mul(0.95).add(0.05), edge.mul(0.36).add(0.22), tower)).mul(coat).mul(glass.mul(0.9));
   // Вечером горят окна: в башнях и гостинице — вразнобой.
   // За большими стёклами зал: наверху светильники, к полу темнее, секции разной яркости.
   const room = smoothstep(0.05, 1, q.y).mul(0.17).add(smoothstep(0.03, 0.01, abs(q.y.sub(0.86))).mul(smoothstep(0.38, 0.3, abs(q.x.sub(0.5)))).mul(0.5)).add(0.05).mul(fract(seed.mul(29)).mul(0.75).add(0.4));
-  const lit = step(seed, mix(mix(float(0.42), float(0.75), is(FINISH.glass)), float(1), shop)).mul(max(U.night, shop.mul(0.07))), warm = mix(vec3(1, 0.62, 0.28), vec3(0.8, 0.86, 1), step(0.8, fract(seed.mul(17))));
+  // В башнях свет гаснет к ночи, как у всех домов: горят куски этажей, одни ярче, другие за шторами.
+  const wing = hash(floor(cell.x.div(5)).add(700).add(cell.y.mul(83)).add(floor(n0.x.mul(3).add(5)).mul(911))), busy = litShare.mul(mix(float(1.35), float(0.3), step(0.45, wing))).min(0.92), dimmed = fract(seed.mul(41)).mul(0.9).add(0.25).mul(blind.mul(0.55).oneMinus()).mul(strip.oneMinus());
+  const lit = mix(step(seed, mix(float(0.42), float(1), shop)), step(seed, busy).mul(dimmed), tower).mul(max(U.night, shop.mul(0.07))), warm = mix(vec3(1, 0.62, 0.28), vec3(0.8, 0.86, 1), step(0.8, fract(seed.mul(17))));
   mat.aoNode = open; mat.emissiveNode = bounce(c, open).add(lampLight(c)).add(mirror).add(show.mul(screen).mul(U.night.mul(0.5).add(0.55))).add(warm.mul(lit).mul(glass).mul(mix(float(0.5), room, is(FINISH.glass, FINISH.shop)))).add(gold.mul(U.night).mul(vec3(0.5, 0.3, 0.08)).mul(0.5)).add(base.mul(is(FINISH.steel, FINISH.arches, FINISH.scales)).mul(U.night).mul(0.05))
     // Прожекторы снизу: у земли ярче, к верху слабее, горизонтальные крыши остаются тёмными.
     .add(c.mul(vec3(1, 0.77, 0.48)).mul(flood).mul(U.night).mul(positionLocal.y.div(-20).exp().mul(0.3).add(0.1)).mul(n.y.mul(0.7).clamp(0, 1).oneMinus()).mul(glass.oneMinus()));

@@ -60,7 +60,8 @@ export const horizon = (dir: V3, el: number | F = 0.05): V3 => {
   const s = normalize(U.sun.xz.add(vec2(1e-5, 0)));
   const az = clamp(dot(flat, s), -1, 1).acos().div(Math.PI);
   const v = typeof el === 'number' ? float(Math.sqrt((el * 2) / Math.PI)) : el.mul(2 / Math.PI).sqrt();
-  const clear = texture(skyMap, vec2(az.mul((SKY_W - 1) / SKY_W).add(0.5 / SKY_W), v.mul((SKY_H - 1) / SKY_H).add(0.5 / SKY_H))).rgb;
+  // Уровень задан явно: так небо можно читать и внутри ветвления.
+  const clear = texture(skyMap, vec2(az.mul((SKY_W - 1) / SKY_W).add(0.5 / SKY_W), v.mul((SKY_H - 1) / SKY_H).add(0.5 / SKY_H))).level(float(0)).rgb;
   // В дождь над городом ровная серая пелена, к горизонту она светлее.
   return mix(clear, (U.sky as unknown as V3).mul(float(1.1).sub(v.mul(0.35))), U.rain.mul(0.94)) as unknown as V3;
 };
