@@ -156,8 +156,8 @@ export class Traffic {
     this.flow = this.capacity();
     this.feeders = this.lanes.map(() => []);
     this.turns.forEach((t, i) => this.feeders[t.to]!.push(i));
-    // Патруль, дальше упавшие люди, последним вертолёт.
-    this.obstacles.push(makeObstacle(false));
+    // Патруль и соперник из миссии, дальше упавшие люди, последним вертолёт.
+    this.obstacles.push(makeObstacle(false), makeObstacle(false));
     for (let i = 0; i < 8; i++) this.obstacles.push(makeObstacle(true));
     this.obstacles.push(makeObstacle(false));
     for (let i = 0; i < 9; i++) this.wrecks.push(makeObstacle(false));

@@ -134,10 +134,10 @@ button:active:not(:disabled) { scale: .96; transition-duration: .04s; }
 #osm { z-index: 6; }
 @media (max-height: 820px) { #start h1 { font-size: 84px; } #start-lead { margin: 8px 0 18px; } #start-body { bottom: 48px; } }
 @media (max-height: 640px) { #start h1 { font-size: 64px; } #start-lead { margin: 8px 0 14px; font-size: 17px; } #start-body { bottom: 40px; } #start-menu { gap: 6px; } }
-body:is(.intro, .bench) :is(#dash, #wallet, #deal, #race, #combo, #goal, #turn, #map, #prompt, #hints, #note) { display: none; }
+body:is(.intro, .bench) :is(#dash, #wallet, #deal, #race, #combo, #goal, #line, #turn, #map, #prompt, #hints, #note) { display: none; }
 
 /* За меню остаётся только город. */
-body:has(#menu[open], #help[open]) :is(#dash, #wallet, #deal, #race, #combo, #goal, #turn, #map, #prompt, #hints, #party, #talk, #tags, #touch) { visibility: hidden; }
+body:has(#menu[open], #help[open]) :is(#dash, #wallet, #deal, #race, #combo, #goal, #line, #turn, #map, #prompt, #hints, #party, #talk, #feed, #tags, #touch) { visibility: hidden; }
 #menu[open] { display: grid; grid-template-columns: 232px minmax(0, 1fr); overflow: hidden; }
 #menu nav { display: flex; flex-direction: column; align-items: stretch; padding: 44px 0 32px 40px; }
 #menu nav [role="tablist"] { display: grid; margin: 26px 0 auto; }
@@ -354,8 +354,18 @@ body.touch :is(#touch, #map, #dash) { transition: none; }
 #party span::before, #online-list span::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
 #talk { position: fixed; left: 16px; top: 62px; z-index: 5; display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: var(--glass); }
 #talk button { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+/* Чат: строки на тени, без коробки; внутри списка фраз — та же лента и строка ввода. */
+#feed { position: fixed; left: 16px; top: 64px; z-index: 4; display: grid; gap: 4px; width: max-content; max-width: min(340px, 34vw); margin: 0; padding: 0; list-style: none; font-size: 16px; line-height: 1.35; text-shadow: var(--shade); pointer-events: none; }
+#feed li { overflow-wrap: anywhere; } #feed li[hidden] { display: none; } #feed b { font-weight: 700; }
+#talk #feed { position: static; max-width: 340px; max-height: 190px; overflow: auto; padding: 4px 6px; text-shadow: none; pointer-events: auto; } #talk #feed:empty { display: none; }
+#talk .write { display: flex; gap: 8px; margin-bottom: 4px; } #talk .write input { flex: 1; min-width: 0; width: 210px; } #talk .write button { background: var(--sun); color: #1b1c1c; font-weight: 600; }
+#talk[data-kind="race"] :is(.write, #feed) { display: none; }
+#tags span { max-width: 280px; white-space: normal; text-align: center; overflow-wrap: anywhere; }
+body.touch #feed { left: calc(158px + env(safe-area-inset-left)); top: calc(108px + env(safe-area-inset-top)); max-width: 30vw; font-size: 14px; }
+body.touch #talk :is(#feed, .write) { grid-column: 1 / -1; } body.touch #talk #feed { max-height: 72px; max-width: 420px; }
+body.touch #talk:has(input:focus) > button { display: none; }
 #talk button:hover { background: var(--lift); }
-body:is(.intro, .bench) :is(#tags, #party, #talk) { display: none; }
+body:is(.intro, .bench) :is(#tags, #party, #talk, #feed) { display: none; }
 input[type="text"] { width: 168px; min-height: 44px; padding: 0 14px; border: 1px solid #ffffff40; border-radius: 10px; background: #26292a; color: var(--ink); font: inherit; }
 input[type="text"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 #online { margin: 0 0 16px; }
@@ -378,7 +388,7 @@ body.touch #talk kbd { display: none; }
 @media (max-height: 760px) { #start-lead { display: none; } }
 @media (max-height: 640px) { #start-body { max-height: calc(100vh - 56px); overflow: auto; padding: 0 4px 4px; margin-left: -4px; } }
 body.online #hints .net { display: revert; }
-#talk[data-kind="race"] button:not(.course), #talk:not([data-kind="race"]) .course { display: none; }
+#talk[data-kind="race"] > button:not(.course), #talk:not([data-kind="race"]) .course { display: none; }
 #talk .cup { border-top: 1px solid #ffffff2b; border-radius: 0; }
 #talk .course { min-height: 50px; }
 #talk small { display: block; font-size: 14px; opacity: .75; }
@@ -414,10 +424,10 @@ body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
 #tasks-day small { grid-column: 1 / -1; font-size: 14px; opacity: .85; }
 #tasks-day i { grid-column: 1 / -1; height: 3px; margin-top: 5px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), #ffffff24 0); }
 #tasks-note, #tasks-spots { margin: 10px 0 0; font-size: 15px; line-height: 1.4; }
-#tasks-trials, #tasks-race { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-#tasks-trials button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
-#tasks-trials b { font-size: 16px; letter-spacing: 1px; }
-#tasks-trials small { grid-column: 1 / -1; font-size: 13.5px; font-weight: 400; opacity: .85; }
+#tasks-trials, #tasks-race, #mission-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+#tasks-trials button, #mission-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
+#tasks-trials b, #mission-list b { font-size: 16px; letter-spacing: 1px; }
+#tasks-trials small, #mission-list small { grid-column: 1 / -1; font-size: 13.5px; font-weight: 400; opacity: .85; }
 #tasks-race button { display: grid; gap: 2px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
 #tasks-race small { font-size: 13.5px; font-weight: 400; opacity: .85; }
 #board-tracks button { min-height: 40px; font-size: 15px; }
@@ -432,3 +442,13 @@ body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
 #board-note, #board-top { margin: 8px 0 0; font-size: 15px; line-height: 1.4; }
 #board-note:empty, #board-top:empty { display: none; }
 #tasks-spots { margin-top: 0; }
+
+/* Миссии */
+#mission-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+#mission-list button:disabled { opacity: .45; cursor: default; }
+#mission-quit { margin: 0 0 12px; }
+#line { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); display: grid; gap: 2px; width: max-content; max-width: min(620px, calc(100vw - 560px)); margin: 0; padding: 10px 18px; border-radius: 12px; background: var(--glass); font-size: 18px; line-height: 1.35; text-align: center; text-wrap: balance; pointer-events: none; }
+#line[hidden] { display: none; }
+#line b { font-size: 15px; font-weight: 700; color: var(--mute); }
+body.touch #line { bottom: auto; top: calc(128px + env(safe-area-inset-top)); max-width: 46vw; padding: 6px 12px; font-size: 14.5px; }
+body.touch #line b { font-size: 13px; }

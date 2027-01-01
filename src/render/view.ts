@@ -44,6 +44,7 @@ import { RegionView } from './regionView';
 import { createRenderer, type Backend } from './renderer';
 import { SignalsView } from './signals';
 import { createSky, Daylight } from './sky';
+import { MissionView } from './missionView';
 import { TrialsView } from './trialsView';
 import { StreetLight } from './streetLight';
 import { STATIC_LAYER, SunShadow } from './sun';
@@ -110,6 +111,10 @@ export class View {
   private readonly grass: Grass | null = null;
   private readonly street: StreetLight | null = null;
   private readonly trials: TrialsView | null = null;
+  private readonly missions: MissionView | null = null;
+  /** Машина соперника из миссии. */
+  private readonly rival: CarView | null = null;
+  private rivalled = -1;
   private readonly glows = new Glows();
   private readonly shadow: SunShadow;
   private readonly sky: THREE.Mesh;
@@ -207,6 +212,7 @@ export class View {
     if (sim.rally) { this.rally = new RallyView(sim.rally); scene.add(this.rally.group); }
     if (sim.race) { this.race = new RaceView(sim.race, assets.cars); scene.add(this.race.group); }
     if (sim.trials) { this.trials = new TrialsView(sim.trials); scene.add(this.trials.group); }
+    if (sim.missions) { this.missions = new MissionView(sim.missions); this.rival = new CarView(sim.missions.rival.car, assets.cars, noise); this.rival.group.visible = false; scene.add(this.missions.group, this.rival.group); }
     this.friends = new FriendsView(sim.friends, assets.cars, noise, this.crowd, { plane: this.plane, heli: this.heli, chute: this.chute }, (g) => renderer.compileAsync(g, this.chase.camera, scene));
     scene.add(this.friends.group);
     this.use(R.autoTier, true, true);
@@ -452,6 +458,13 @@ export class View {
       const on = police!.solid;
       this.patrol.group.visible = on;
       if (on) { this.patrol.update(alpha, dt, night > 0.25 ? 1 : 0, false, glows, null); this.patrol.blink(police!.chasing, dt, glows); }
+    }
+    if (this.rival) {
+      const { rival } = sim.missions!;
+      if (this.rivalled !== rival.version) { this.rivalled = rival.version; this.rival.color(rival.paint); const fresh = this.rival.prepare(rival.car.spec.look.shape); if (fresh) void this.renderer.compileAsync(fresh, camera, this.scene).catch(() => undefined); }
+      this.rival.group.visible = rival.solid;
+      if (rival.solid) this.rival.update(alpha, dt, night > 0.25 ? 1 : 0, false, glows, null);
+      this.missions!.update(dt, sim.eye.x, sim.eye.z);
     }
     this.rare?.update(alpha, camera.position);
     this.rally?.update();

@@ -17,11 +17,13 @@ export class Panes {
         this.show(next.dataset.pane!); next.focus();
       });
     }
-    this.show('trip');
+    this.show('story');
   }
   /** При открытии: на площадке без города заездов нет. */
   open(): void {
-    this.tabs.find((t) => t.dataset.pane === 'race')!.hidden = document.querySelector<HTMLElement>('#menu .tasks')!.hidden;
+    const bare = document.querySelector<HTMLElement>('#menu .tasks')!.hidden;
+    for (const t of this.tabs) if (t.dataset.pane === 'race' || t.dataset.pane === 'story') t.hidden = bare;
+    if (bare && this.panes.some((p) => p.dataset.pane === 'story' && p.classList.contains('on'))) this.show('trip');
     for (const p of this.panes) p.scrollTop = 0;
   }
   show(pane: string): void {

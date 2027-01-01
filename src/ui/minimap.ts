@@ -175,7 +175,7 @@ export class Minimap {
   update(heading: number, dt: number): void {
     const { g, sim } = this, p = sim.player, { mode } = sim, { region } = this.city, up = mode === 'plane' || mode === 'heli' || mode === 'fall';
     this.frame++;
-    const { trials } = sim, version = (trials?.version ?? 0) * 2 + (sim.guide?.goal ? 1 : 0);
+    const { trials } = sim, version = (trials?.version ?? 0) * 2 + (sim.guide?.goal ? 1 : 0) + (sim.missions?.version ?? 0) * 1e6;
     const want = up ? M.air.low + Math.min(1, sim.height / 900) * (M.air.high - M.air.low) : sim.inCar || sim.mode === 'ride' ? Math.min(1, (sim.host?.car ?? sim.car).speed / 26) * (M.far - M.near) + M.near : M.near;
     this.zoom += (want - this.zoom) * Math.min(1, dt * (up ? 1.6 : 0.8));
     // Через кадр: на глаз не отличить, а работы вдвое меньше.
@@ -206,7 +206,7 @@ export class Minimap {
       if (this.sheets.length !== n || this.newest() !== last) fresh--;
       if (sheet) g.drawImage(sheet, tx * TILE - 0.2, tz * TILE - 0.2, TILE + 0.4, TILE + 0.4);
     }
-    const { guide, rally } = sim, party = rally?.on && !up ? rally : null, zone = !party && !up && trials?.active ? trials : null, goal = party ? party.end : zone ? zone.active!.end : guide?.goal && !up ? guide.goal : null, route = party ? party.route : zone ? zone.route : guide?.route;
+    const { rally, missions } = sim, guide = missions?.guide.goal ? missions.guide : sim.guide, party = rally?.on && !up ? rally : null, zone = !party && !up && trials?.active ? trials : null, goal = party ? party.end : zone ? zone.active!.end : guide?.goal && !up ? guide.goal : null, route = party ? party.route : zone ? zone.route : guide?.route;
     if (route && route.n > 1 && goal) {
       g.lineJoin = g.lineCap = 'round';
       for (const [w, col] of [[7.5, '#121415'], [4.6, SUN]] as const) {
@@ -232,7 +232,7 @@ export class Minimap {
     const tx = c + to.right * (inner - 17 * this.dpr), ty = c - to.up * (inner - 13 * this.dpr);
     g.font = `600 ${13 * this.dpr}px "Avenir Next", "Segoe UI", system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     g.lineWidth = 3.5 * this.dpr; g.strokeStyle = '#121415'; g.strokeText('выше', tx, ty); g.fillStyle = INK; g.fillText('выше', tx, ty);
-    if (trials && !up && !party) for (const t of trials.list) if (t.stars < 3) this.star(t.gate.x, t.gate.z, k, inner, heading, t.stars);
+    if (trials && !up && !party && !missions?.on) for (const t of trials.list) if (t.stars < 3) this.star(t.gate.x, t.gate.z, k, inner, heading, t.stars);
     const { heli } = sim, { pad } = CONFIG.heli;
     if (mode === 'heli') this.mark(pad.x, pad.z, k, inner, heading, INK, 5, true);
     else if (heli) this.mark(heli.pos.x, heli.pos.z, k, inner, heading, INK, 5, false);
@@ -243,6 +243,12 @@ export class Minimap {
     if (home) this.mark(home.x, home.z, k, inner, heading, INK, 5, true);
     if (!sim.inCar) this.mark(sim.car.pos.x, sim.car.pos.z, k, inner, heading, INK, 5, true);
     if (goal) this.mark(goal.x, goal.z, k, inner, heading, SUN, 7, true);
+    if (missions) {
+      const q = missions.mark, { rival } = missions;
+      if (q && !goal) this.mark(q.x, q.z, k, inner, heading, SUN, 7, true);
+      if (rival.on) this.mark(rival.pos.x, rival.pos.z, k, inner, heading, HOT, 6, true);
+      if (missions.phase === 'idle' && !party) { const { next } = missions; for (const m of missions.list) if (!m.stars && missions.open(m.i)) this.quest(m.start.x, m.start.z, k, inner, heading, m === next); }
+    }
     if (sim.police?.chasing) this.mark(sim.police.pos.x, sim.police.pos.z, k, inner, heading, HOT, 6, true);
     if (sim.tour?.on && up) this.mark(sim.tour.x, sim.tour.z, k, inner, heading, SUN, 7, true);
     if (sim.airlift?.on) { const h = sim.airlift.haul!.to; this.mark(h.x, h.z, k, inner, heading, SUN, 7, true); }
@@ -268,6 +274,18 @@ export class Minimap {
     g.beginPath();
     for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5, q = i % 2 ? r * 0.46 : r; g.lineTo(c + mx + Math.sin(a) * q, c + my - Math.cos(a) * q); }
     g.closePath(); g.lineJoin = 'round'; g.lineWidth = 2.4 * dpr; g.strokeStyle = '#121415'; g.stroke(); g.fillStyle = have ? '#b9bcbd' : SUN; g.fill();
+  }
+  /** Начало миссии: ромб с восклицательным знаком. Ближайшая по сюжету видна и за краем. */
+  private quest(x: number, z: number, k: number, inner: number, heading: number, edge: boolean): void {
+    const { g, dpr, to } = this, c = this.canvas.width / 2, r = 9 * dpr;
+    onPlan(x - this.drawnX, z - this.drawnZ, heading, to);
+    let mx = to.right * k, my = -to.up * k;
+    const d = Math.hypot(mx, my), max = inner - r * 0.5;
+    if (d > max) { if (!edge) return; mx *= max / d; my *= max / d; }
+    mx += c; my += c;
+    g.beginPath(); g.moveTo(mx, my - r); g.lineTo(mx + r, my); g.lineTo(mx, my + r); g.lineTo(mx - r, my); g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 2.4 * dpr; g.strokeStyle = '#121415'; g.stroke(); g.fillStyle = SUN; g.fill();
+    g.fillStyle = '#121415'; g.fillRect(mx - dpr, my - r * 0.52, 2 * dpr, r * 0.6); g.fillRect(mx - dpr, my + r * 0.26, 2 * dpr, r * 0.22);
   }
   private mark(x: number, z: number, k: number, inner: number, heading: number, color: string, size: number, edge: boolean): void {
     const { g, dpr } = this, { to } = this, c = this.canvas.width / 2;

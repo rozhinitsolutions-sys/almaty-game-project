@@ -6,6 +6,7 @@ import { Car, emptyInput, type DriveInput } from './car';
 import { Clock } from './clock';
 import { Chute, type DiveInput } from './chute';
 import { Heli } from './heli';
+import { Missions } from './missions';
 import { Parked } from './parked';
 import { People } from './people';
 import { CAMERA_RAY, createPhysics, RAPIER, THINGS, WHEEL_RAY, type PhysicsWorld } from './physics';
@@ -64,6 +65,8 @@ export class Simulation {
   /** Гонка с друзьями по улицам. */
   readonly rally: Rally | null = null;
   readonly quests: Quests | null = null;
+  /** Сюжетные миссии. */
+  readonly missions: Missions | null = null;
   /** Машины, краска и лицензия игрока. */
   readonly career: Career | null = null;
   /** Штрафы и патруль. */
@@ -166,6 +169,7 @@ export class Simulation {
       this.guide = new Guide(router, this.car, this.race?.start ?? start);
       this.police = new Police(model, this.physics, router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, wallet, seed);
       this.theft = new Theft(this.physics, this.car, this.traffic, this.parkedCars!, this.people, this.career, this.police);
+      this.missions = new Missions(model, this.physics, router, this.traffic, this.parkedCars!, this.car, this.stunts, wallet, this.driver, this.police, this.theft, this.friends);
       if (this.plane) this.tour = new Tour(model.files.land!.info.airfield.start);
       if (this.air) this.airlift = new Airlift(this.air, router, seed);
     }
@@ -178,10 +182,10 @@ export class Simulation {
   private readonly held: DriveInput = emptyInput();
   /** На старте гонки машина стоит, что бы ни нажимал игрок. */
   private steered(input: DriveInput): DriveInput {
-    const { race, rally } = this;
-    if (race?.phase !== 'count' && !rally?.held) return input;
+    const { race, rally, missions } = this;
+    if (race?.phase !== 'count' && !rally?.held && !missions?.held) return input;
     Object.assign(this.held, input);
-    if (rally?.held) rally.hold(this.held); else race!.hold(this.held);
+    if (missions?.held) missions.hold(this.held); else if (rally?.held) rally.hold(this.held); else race!.hold(this.held);
     return this.held;
   }
 
@@ -224,7 +228,7 @@ export class Simulation {
       this.parkedCars!.report(traffic.wrecks); this.theft?.report();
       const night = this.clock.night;
       const k = this.density, race = this.rally?.on ?? false;
-      traffic.target = race ? 0 : Math.round(k * (CONFIG.traffic.day + (CONFIG.traffic.night - CONFIG.traffic.day) * night));
+      traffic.target = race ? 0 : Math.round(k * (this.missions?.crowd ?? 1) * (CONFIG.traffic.day + (CONFIG.traffic.night - CONFIG.traffic.day) * night));
       people.target = Math.round(k * (race ? CONFIG.rally.people : 1) * (CONFIG.people.day + (CONFIG.people.night - CONFIG.people.day) * night));
       this.sense();
       if (street) {
@@ -256,7 +260,7 @@ export class Simulation {
     if (this.ghost) this.adrift(dt);
     this.ground(mode === 'heli', dt);
     this.patrol(p);
-    this.theft?.before(p.x, p.z);
+    this.theft?.before(p.x, p.z); this.missions?.before(p.x, p.z);
     this.weather.update(dt); this.road();
     this.friends.step(p.x, p.z, car.pos);
     if (mode === 'ride') this.rideAlong();
@@ -264,9 +268,10 @@ export class Simulation {
     if (!this.carAsleep) car.afterStep();
     this.police?.after(); this.theft?.after();
     if (street) { bodies?.after(dt); this.parkedCars?.after(); }
+    this.missions?.after(this);
     this.race?.step(this.inCar && this.leaving <= 0, !(this.police?.chasing ?? false));
     this.rally?.step(this.inCar && this.leaving <= 0);
-    this.trials?.step(this.inCar && this.leaving <= 0 && !(this.race?.on ?? false) && !(this.rally?.on ?? false));
+    this.trials?.step(this.inCar && this.leaving <= 0 && !(this.race?.on ?? false) && !(this.rally?.on ?? false) && !(this.missions?.on ?? false));
     this.errands();
     // Идём или едем: смотрим, что за место рядом. С воздуха город не открывается.
     this.quests?.step(this.inCar && this.leaving <= 0 && !this.rally?.held, this.inCar || this.onFoot || mode === 'ride', this.clock.night, p.x, p.z);
@@ -296,12 +301,12 @@ export class Simulation {
   /** Без штрафов: так выбрано в меню. */
   lawless = false;
   /** Угнанная машина, заезд или погоня: сейчас не до новых дел. */
-  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || (this.police?.chasing ?? false); }
+  get busy(): boolean { return this.theft?.hot != null || (this.race?.on ?? false) || (this.race?.ready ?? false) || (this.rally?.on ?? false) || (this.missions?.on ?? false) || (this.police?.chasing ?? false); }
   private patrol(p: { x: number; z: number }): void {
     const { police, car, walker, race, model } = this;
     if (!police) return;
     const aloft = this.craft !== null || this.mode === 'fall' || this.mode === 'cabin' || this.mode === 'ride';
-    police.step(this.inCar && !this.lawless && !(race?.on ?? false) && !(this.rally?.on ?? false) && (model as City).inside(p.x, p.z), p.x, p.z, this.inCar ? car.speed : Math.hypot(walker.vel.x, walker.vel.z), aloft, this.eye);
+    police.step(this.inCar && !this.lawless && (this.missions?.lawful ?? true) && !(race?.on ?? false) && !(this.rally?.on ?? false) && (model as City).inside(p.x, p.z), p.x, p.z, this.inCar ? car.speed : Math.hypot(walker.vel.x, walker.vel.z), aloft, this.eye);
   }
   private errands(): void {
     const { guide, wallet, tour, plane, race } = this;
@@ -753,6 +758,7 @@ export class Simulation {
     const { car, walker } = this;
     this.leaving = 0; this.cable?.cancel(); this.fair?.cancel(); this.race?.stop(); this.guide?.stop(); this.police?.reset(); this.tour?.stop(); this.airlift?.stop();
     if (this.rally && !this.rally.moving) this.rally.stop();
+    if (this.missions && !this.missions.moving) this.missions.quit('');
     if (this.onFoot) walker.leave();
     this.mode = 'car'; this.host = null;
     this.parkPlane(); this.parkHeli(); this.theft?.reset(); this.stunts?.reset(); this.trials?.stop('');

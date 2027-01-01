@@ -32,6 +32,7 @@
 
 <div id="tags" aria-hidden="true"></div>
 <button type="button" id="party" hidden aria-label="Друзья в городе: сказать фразу"></button>
+<ol id="feed" aria-live="polite" aria-label="Сообщения"></ol>
 <section id="talk" hidden aria-label="Сказать друзьям"></section>
 
 <section id="deal" hidden aria-label="Дело рядом">
@@ -48,6 +49,7 @@
 <div id="race" aria-hidden="true"><b id="race-time"></b><span id="race-gap"></span><span id="race-drift"></span><i id="race-bar"></i></div>
 <div id="combo" aria-hidden="true"><p><b id="combo-mult"></b><span id="combo-score"></span></p><small id="combo-what"></small><i><i id="combo-bar"></i></i></div>
 <p id="goal" role="status"></p>
+<p id="line" role="status" hidden><b id="line-who"></b><span id="line-text"></span></p>
 
 <div id="turn" aria-hidden="true"><svg viewBox="0 0 48 48"><path id="turn-arrow" d=""/></svg><p><b id="turn-far"></b><span id="turn-name"></span></p></div>
 <canvas id="map" hidden aria-label="Мини-карта"></canvas>
@@ -55,7 +57,7 @@
 <p id="prompt"><kbd>E</kbd> <span id="prompt-text">сесть в машину</span></p>
 
 <ul id="hints">
-  <li class="net"><kbd>C</kbd> фразы, гонка</li>
+  <li class="net"><kbd>Enter</kbd> чат <kbd>C</kbd> фразы, гонка</li>
   <li class="walk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> идти</li>
   <li class="walk"><kbd>Shift</kbd> бег</li>
   <li class="walk extra"><kbd>Пробел</kbd> прыжок</li>
@@ -106,6 +108,7 @@
     <h1 id="menu-title">Пауза</h1>
     <button id="resume" type="button" autofocus>Продолжить</button>
     <div role="tablist" aria-orientation="vertical" aria-label="Разделы меню">
+      <button type="button" role="tab" data-pane="story">Миссии</button>
       <button type="button" role="tab" data-pane="trip">Поездка</button>
       <button type="button" role="tab" data-pane="race">Заезды</button>
       <button type="button" role="tab" data-pane="pals">Друзья</button>
@@ -114,6 +117,12 @@
     </div>
     <button id="to-help" type="button">Управление</button>
   </nav>
+  <div class="pane" role="tabpanel" data-pane="story">
+    <h2>История города</h2>
+    <p id="mission-note"></p>
+    <button id="mission-quit" type="button" hidden>Закончить миссию</button>
+    <div id="mission-list"></div>
+  </div>
   <div class="pane" role="tabpanel" data-pane="trip">
     <section class="tasks" hidden><h2>Задания на сегодня</h2>
       <ul id="tasks-day"></ul>
@@ -253,7 +262,7 @@
   <section><h2>В самолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>газ</dd></div><div><dt><kbd>↓</kbd><kbd>↑</kbd></dt><dd>нос вверх и вниз</dd></div><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>крен</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>руль направления</dd></div><div><dt><kbd>F</kbd><kbd>G</kbd></dt><dd>закрылки, шасси</dd></div><div><dt><kbd>E</kbd></dt><dd>прыгнуть, потом раскрыть парашют</dd></div></dl></section>
   <section><h2>В вертолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>вверх и вниз</dd></div><div><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>лететь вперёд, назад и вбок</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>повернуться</dd></div><div><dt><kbd>Пробел</kbd></dt><dd>остановиться и зависнуть</dd></div><div><dt><kbd>E</kbd></dt><dd>выйти на земле и на крыше, в воздухе прыгнуть</dd></div><div><dt><kbd>R</kbd></dt><dd>вернуться на площадку у Арбата</dd></div><div><dt><kbd>1</kbd></dt><dd>взять рейс с грузом на крышу, когда вертолёт стоит</dd></div></dl></section>
   <section><h2>Серия трюков</h2><dl><div><dt>Впритирку</dt><dd>обгоните машину вплотную и не заденьте её</dd></div><div><dt>Встречная</dt><dd>держитесь на полосе навстречу потоку</dd></div><div><dt>Занос, прыжок, скорость</dt><dd>тоже дают очки и поднимают множитель</dd></div><div><dt>Деньги</dt><dd>приходят, когда пару секунд едете спокойно. Удар сжигает серию</dd></div></dl></section>
-  <section><h2>Дела и прочее</h2><dl><div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>ответить на карточке справа: ещё раз, следующее, закрыть</dd></div><div><dt><kbd>C</kbd></dt><dd>сказать фразу друзьям или позвать их на гонку</dd></div><div><dt><kbd>T</kbd></dt><dd>держать, чтобы время шло быстрее</dd></div><div><dt><kbd>M</kbd></dt><dd>звук</dd></div><div><dt><kbd>F3</kbd></dt><dd>кадры в секунду</dd></div><div><dt><kbd>Esc</kbd></dt><dd>меню</dd></div></dl></section>
+  <section><h2>Дела и прочее</h2><dl><div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>ответить на карточке справа: ещё раз, следующее, закрыть</dd></div><div><dt><kbd>Enter</kbd></dt><dd>написать в чат всем в городе</dd></div><div><dt><kbd>C</kbd></dt><dd>сказать фразу друзьям или позвать их на гонку</dd></div><div><dt><kbd>T</kbd></dt><dd>держать, чтобы время шло быстрее</dd></div><div><dt><kbd>M</kbd></dt><dd>звук</dd></div><div><dt><kbd>F3</kbd></dt><dd>кадры в секунду</dd></div><div><dt><kbd>Esc</kbd></dt><dd>меню</dd></div></dl></section>
   </div>
   <p class="keys">Щелчок по игре захватывает мышь, Esc отпускает. Раскладка клавиатуры любая. Геймпад: курки газ и тормоз, левый стик руль, правый камера.</p>
   <div class="buttons"><button id="help-close" type="button" autofocus>Понятно</button><button id="to-credits" type="button">Источники</button></div>

@@ -37,7 +37,9 @@ export class Guide {
   private readonly p = { x: 0, z: 0 };
   private readonly q = { x: 0, z: 0 };
 
-  constructor(router: Router, car: Car, start: { x: number; z: number }) { this.router = router; this.car = car; this.places = PLACES(start); }
+  private readonly near: number;
+  /** near: за сколько метров до места навигатор прощается. */
+  constructor(router: Router, car: Car, start: { x: number; z: number }, near = 24) { this.near = near; this.router = router; this.car = car; this.places = PLACES(start); }
   get turn(): Step | null { return this.goal ? this.route.next : null; }
   get wrongWay(): boolean { return this.against > 0.4; }
 
@@ -60,7 +62,7 @@ export class Guide {
     const { goal, route, car, p, q } = this, { x, z } = car.pos;
     if (!goal || !driving) return;
     route.follow(x, z, car.yaw);
-    if (Math.hypot(goal.x - x, goal.z - z) < 24 || route.left < 12) { this.arrived = goal.title; this.stop(); return; }
+    if (Math.hypot(goal.x - x, goal.z - z) < this.near || route.left < this.near / 2) { this.arrived = goal.title; this.stop(); return; }
     route.at(route.done, p); route.at(Math.min(route.total, route.done + 8), q);
     const dx = q.x - p.x, dz = q.z - p.z;
     this.against = route.left > 25 && dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw) < -0.6 * Math.hypot(dx, dz) ? this.against + STEP : 0;

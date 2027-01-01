@@ -329,7 +329,7 @@ export class People implements Crowd {
 
   /** Лежащие и убегающие на дороге: трафик их объезжает и ждёт. */
   private report(): void {
-    let n = 3;
+    let n = 4;
     // Последнее место занимает севший вертолёт.
     const { obstacles } = this.traffic, last = obstacles.length - 1;
     for (const p of this.list) {

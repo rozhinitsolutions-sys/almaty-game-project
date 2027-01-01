@@ -7,7 +7,7 @@ const all = (re: RegExp, s = html): string[] => [...s.matchAll(re)].map((m) => m
 describe('интерфейс', () => {
   it('у каждого раздела меню есть содержание, номера не повторяются', () => {
     const tabs = all(/role="tab" data-pane="(\w+)"/g), panes = all(/class="pane" role="tabpanel" data-pane="(\w+)"/g);
-    expect(tabs).toEqual(['trip', 'race', 'pals', 'look', 'set']); expect(panes).toEqual(tabs);
+    expect(tabs).toEqual(['story', 'trip', 'race', 'pals', 'look', 'set']); expect(panes).toEqual(tabs);
     const ids = all(/\sid="([\w-]+)"/g); expect(ids.filter((x, i) => ids.indexOf(x) !== i)).toEqual([]);
   });
   it('цветных оттенков два: свет и беда, остальное серое', () => {

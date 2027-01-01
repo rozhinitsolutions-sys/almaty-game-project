@@ -2,9 +2,10 @@ import { CONFIG } from '../config';
 import type { City } from '../world/city';
 import { clamp, makeRandom, wrapAngle } from '../world/math';
 import { emptySpot, Route, type Router } from '../world/route';
-import { Car, emptyInput } from './car';
+import { Car } from './car';
 import type { Parked } from './parked';
 import type { People } from './people';
+import { Pilot } from './pilot';
 import type { PhysicsWorld } from './physics';
 import type { Wallet } from './wallet';
 import type { Traffic, Viewer } from './traffic';
@@ -42,7 +43,7 @@ export class Police {
   private readonly route = new Route();
   private readonly here = emptySpot();
   private readonly there = emptySpot();
-  private readonly input = emptyInput();
+  private readonly pilot: Pilot;
   private readonly rnd: () => number;
   private readonly p = { x: 0, z: 0 };
   private readonly q = { x: 0, z: 0 };
@@ -53,9 +54,6 @@ export class Police {
   private standing = 0;
   private away = 0;
   private seen = false;
-  private stuck = 0;
-  private back = 0;
-  private tries = 0;
   private time = 0;
   private hits = 0;
   private crashes = 0;
@@ -66,13 +64,13 @@ export class Police {
   private vz = 0;
   private speed = 0;
   private kerbed = 0;
-  private dodge = 0;
 
   constructor(city: City, physics: PhysicsWorld, router: Router, traffic: Traffic, people: People, bodies: TrafficBodies, parked: Parked, own: Car, purse: Wallet, seed = 1) {
     this.city = city; this.physics = physics; this.router = router; this.traffic = traffic; this.people = people; this.bodies = bodies; this.parked = parked; this.own = own; this.purse = purse;
     this.rnd = makeRandom(seed * 31 + 5);
     this.car = new Car(physics, { x: 0, y: -500, z: 0, yaw: 0 }, P.car);
     this.car.body.setEnabled(false);
+    this.pilot = new Pilot(this.car, traffic);
   }
 
   get chasing(): boolean { return this.phase === 'chase' || this.phase === 'stop'; }
@@ -161,7 +159,7 @@ export class Police {
     if (!router.snap(x + dx * r, z + dz * r, a + Math.PI, here, real) || here.off > 60 || !router.snap(x, z, null, there) || !router.find(here, there, route) || route.total > 750 || route.total < 60) return;
     route.at(0, this.p);
     pos.x = this.p.x; pos.z = this.p.z; pos.y = this.city.heightAt(pos.x, pos.z);
-    this.phase = 'chase'; this.solid = this.seen = false; this.s = 0; this.plan = 2; this.time = this.held = this.away = this.stuck = this.back = this.tries = 0;
+    this.phase = 'chase'; this.solid = this.seen = false; this.s = 0; this.plan = 2; this.time = this.held = this.away = 0; this.pilot.reset();
     this.event = 'called'; this.version++;
   }
 
@@ -194,13 +192,13 @@ export class Police {
     traffic.clear(pos.x, pos.z, 5); parked.clear(pos.x, pos.z, 4);
     car.body.setEnabled(true); car.teleport(pos);
     car.body.setLinvel({ x: Math.sin(pos.yaw) * P.pace * 0.8, y: 0, z: Math.cos(pos.yaw) * P.pace * 0.8 }, true);
-    this.solid = true; this.stuck = this.back = 0; this.dodge = 0;
+    this.solid = true; this.pilot.ready();
   }
   private soften(): void { if (this.solid) { this.solid = false; this.car.body.setEnabled(false); } }
 
   /** Вблизи: настоящая машина, руль и педали. */
   private drive(x: number, z: number, v: number, d: number): void {
-    const { car, route, input, p, q, own } = this, { pos } = car, near = d < 34 && this.phase !== 'leave';
+    const { car, route, pilot, q, own } = this, p = pilot.aim, { pos } = car, near = d < 34 && this.phase !== 'leave';
     if (d > P.solid[1] || !this.physics.solid(pos.x, pos.z)) { this.soften(); this.s = route.done; this.plan = 0; return; }
     let want = this.phase === 'leave' ? 9 : P.top;
     if (near) {
@@ -216,26 +214,9 @@ export class Police {
       want = Math.min(want, bend > 0.2 ? clamp(8.5 / bend, 5.5, 34) : 34, this.phase === 'chase' ? 27 : 9);
       if (this.phase === 'leave' && route.left < 14) want = 0;
     } else want = 0;
-    this.steerAround();
-    const s = Math.sin(car.yaw), c = Math.cos(car.yaw), tx = p.x + c * this.dodge, tz = p.z - s * this.dodge;
-    let a = wrapAngle(Math.atan2(tx - pos.x, tz - pos.z) - car.yaw);
-    if (want === 0) a = 0;
-    input.handbrake = false;
-    if (this.back > 0) {
-      this.back -= STEP;
-      input.throttle = 0; input.brake = 0.75; input.steer = clamp(-a * 2.4, -1, 1);
-    } else {
-      if (Math.abs(a) > 1.7 && want > 0 && car.speed < 5) this.back = 1.1;
-      if (Math.abs(a) > 0.9) want = Math.min(want, 7);
-      const over = want - Math.max(0, car.vx);
-      input.throttle = car.reversing ? 1 : clamp(over * 0.45, 0, 1); input.brake = car.reversing ? 0 : clamp(-over * 0.3, 0, 1); input.steer = clamp(a * 2.5, -1, 1);
-      if (want === 0 && car.speed < 1) { input.throttle = input.brake = 0; input.handbrake = true; }
-    }
-    this.stuck = want > 2 && car.speed < 0.9 && this.back <= 0 ? this.stuck + STEP : Math.max(0, this.stuck - STEP * 0.5);
-    if (this.stuck > 1.5) { this.stuck = 0; this.back = 1.3; this.tries++; }
+    pilot.drive(want);
     // Перевернулся или не может выбраться: подъедет заново.
-    if (car.upright < 0.35 || this.tries > 3) { this.tries = 0; this.soften(); this.phase = this.phase === 'leave' ? 'calm' : 'chase'; if (this.phase === 'chase') this.restart(x, z); }
-    car.update(input, STEP);
+    if (pilot.hopeless) { pilot.reset(); this.soften(); this.phase = this.phase === 'leave' ? 'calm' : 'chase'; if (this.phase === 'chase') this.restart(x, z); }
   }
   private restart(x: number, z: number): void {
     const { router, here, there, route, rnd } = this;
@@ -243,17 +224,5 @@ export class Police {
       const a = rnd() * Math.PI * 2;
       if (router.snap(x + Math.sin(a) * 170, z + Math.cos(a) * 170, a + Math.PI, here, (e) => e.rank < 4 && router.core[e.a] === 1 && router.core[e.b] === 1) && router.snap(x, z, null, there) && router.find(here, there, route)) { this.s = 0; this.plan = 2; route.at(0, this.p); this.pos.x = this.p.x; this.pos.z = this.p.z; return; }
     }
-  }
-
-  /** Объезжает машины впереди, кроме той, за которой гонится. */
-  private steerAround(): void {
-    const { car, traffic } = this, { pos } = car, s = Math.sin(car.yaw), c = Math.cos(car.yaw), reach = 8 + car.speed * 0.9;
-    let best = reach, side = 0;
-    for (const o of traffic.cars) {
-      if (!o.on || Math.abs(o.x - pos.x) > 34 || Math.abs(o.z - pos.z) > 34) continue;
-      const dx = o.x - pos.x, dz = o.z - pos.z, along = dx * s + dz * c, lat = dx * c - dz * s;
-      if (along > 1 && along < best && Math.abs(lat) < 2.3) { best = along; side = lat > 0.4 ? -3.1 + lat : 3.1 + lat; }
-    }
-    this.dodge += (side - this.dodge) * Math.min(1, STEP * 5);
   }
 }
