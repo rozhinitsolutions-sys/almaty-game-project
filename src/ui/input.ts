@@ -4,11 +4,11 @@ import { emptyFly, type FlyInput } from '../sim/plane';
 import type { Mode } from '../sim/simulation';
 import { emptyWalk, type WalkInput } from '../sim/walker';
 
-export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'lights' | 'talk' | 'cycle' | 'map';
+export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'lights' | 'talk' | 'cycle' | 'map' | 'photo';
 import type { Held } from './touch';
 
-const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'map', KeyK: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyB: 'cycle', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
-const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyT', 'KeyH']);
+const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'map', KeyP: 'photo', KeyK: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyB: 'cycle', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
+const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyT', 'KeyH', 'KeyQ']);
 const PAD_ACTIONS: readonly (readonly [number, Action])[] = [[3, 'door'], [1, 'recover'], [2, 'camera'], [9, 'menu'], [12, 'yes'], [15, 'more'], [13, 'no'], [14, 'radio']];
 
 /** Клавиатура (по физическим клавишам, раскладка не важна), мышь и геймпад. */
@@ -28,6 +28,8 @@ export class Input {
   private get nose(): number { return this.stick || this.mode === 'heli' ? 1 : -1; }
   /** Клавиша перемотки времени зажата. */
   hurry = false;
+  /** Режим фото: мышь остаётся свободной, Q опускает камеру. */
+  photo = false; lower = false;
   /** Накопленный поворот камеры за кадр, радианы. */
   lookX = 0;
   lookY = 0;
@@ -50,7 +52,7 @@ export class Input {
       const action = ACTIONS[e.code];
       if (action || HELD.has(e.code)) {
         // На кнопках меню пробел и стрелки работают как обычно.
-        const onControl = e.target instanceof HTMLElement && e.target.closest('dialog, #start') !== null;
+        const onControl = e.target instanceof HTMLElement && e.target.closest('dialog, #start, #photo') !== null;
         if (!onControl || action) e.preventDefault();
       }
       if (e.repeat) return;
@@ -67,7 +69,7 @@ export class Input {
       try { surface.setPointerCapture(e.pointerId); } catch { /* указатель уже отпущен */ }
     });
     const stop = () => { this.dragging = false; this.finger = -1; };
-    surface.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch' && e.pointerId !== this.finger) return; stop(); if (e.pointerType === 'mouse') this.grab(); });
+    surface.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch' && e.pointerId !== this.finger) return; stop(); if (e.pointerType === 'mouse' && !this.photo) this.grab(); });
     surface.addEventListener('pointercancel', stop);
     surface.addEventListener('pointermove', (e) => {
       if (!this.dragging && !this.locked) return;
@@ -113,7 +115,7 @@ export class Input {
     w.run = on('ShiftLeft', 'ShiftRight') === 1;
     w.jump = d.handbrake;
     d.boost = w.run; d.horn = k.has('KeyH');
-    this.hurry = k.has('KeyT');
+    this.hurry = k.has('KeyT'); this.lower = k.has('KeyQ');
     // Самолёт: W и S двигают рычаг газа, стрелки штурвал, A и D педали. С клавиш рули отклоняются не рывком.
     const f = this.fly, h = (a: string) => (k.has(a) ? 1 : 0), ease = dt * 5, to = (v: number, want: number) => v + Math.max(-ease, Math.min(ease, want - v));
     f.lever = h('KeyW') - h('KeyS'); f.stop = k.has('Space');

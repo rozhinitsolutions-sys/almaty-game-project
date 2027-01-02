@@ -443,10 +443,10 @@ body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
 #tasks-day small { grid-column: 1 / -1; font-size: 14px; opacity: .85; }
 #tasks-day i { grid-column: 1 / -1; height: 3px; margin-top: 5px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), #ffffff24 0); }
 #tasks-note, #tasks-spots { margin: 10px 0 0; font-size: 15px; line-height: 1.4; }
-#tasks-trials, #tasks-race, #mission-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
-#tasks-trials button, #mission-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
+#tasks-trials, #apples-list, #tasks-race, #mission-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+#tasks-trials button, #apples-list button, #mission-list button { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
 #tasks-trials b, #mission-list b { font-size: 16px; letter-spacing: 1px; }
-#tasks-trials small, #mission-list small { grid-column: 1 / -1; font-size: 13.5px; font-weight: 400; opacity: .85; }
+#tasks-trials small, #apples-list small, #mission-list small { grid-column: 1 / -1; font-size: 13.5px; font-weight: 400; opacity: .85; }
 #tasks-race button { display: grid; gap: 2px; min-height: 54px; padding: 8px 14px; text-align: left; font-size: 15px; font-weight: 600; }
 #tasks-race small { font-size: 13.5px; font-weight: 400; opacity: .85; }
 #board-tracks button { min-height: 40px; font-size: 15px; }
@@ -497,3 +497,30 @@ body:has(#atlas[open]) #touch { visibility: hidden; }
 /* Занавес на время быстрой поездки. */
 #curtain { position: fixed; inset: 0; z-index: 30; background: #121415; opacity: 0; pointer-events: none; transition: opacity .28s; }
 #curtain.on { opacity: 1; pointer-events: auto; }
+
+/* Режим фото: на экране только кадр и полоса управления. */
+#photo { position: fixed; left: 50%; bottom: 34px; translate: -50% 0; z-index: 5; display: grid; grid-template-columns: repeat(2, minmax(150px, 220px)) auto; gap: 10px 28px; align-items: center; width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; padding: 12px 22px 14px; border-radius: 12px; background: var(--panel); }
+#photo[hidden] { display: none; }
+#photo-looks { grid-column: 1 / -1; }
+#photo label { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; font-size: 14px; color: var(--mute); }
+#photo output { color: var(--ink); font-variant-numeric: tabular-nums; }
+#photo input { grid-column: 1 / -1; width: 100%; height: 28px; margin: 0; accent-color: var(--ink); }
+#photo-do { display: flex; gap: 8px; }
+#photo-snap { background: var(--sun); color: #2a1c00; }
+#photo .keys { grid-column: 1 / -1; margin: 0; font-size: 13.5px; color: var(--mute); }
+body.photo :is(#dash, #wallet, #deal, #race, #combo, #goal, #line, #turn, #map, #prompt, #hints, #note, #party, #talk, #feed, #tags, #stats, #touch-keys, #touch-top, .shop) { visibility: hidden; }
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 7; }
+#flash.on { animation: flash .35s ease-out; }
+@keyframes flash { from { opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { #flash.on { animation: none; } }
+#shot { width: max-content; max-width: calc(100% - 48px); max-height: calc(100% - 32px); box-sizing: border-box; padding: 16px; border: 0; border-radius: 12px; background: var(--panel); color: var(--ink); overflow: auto; }
+#shot::backdrop { background: #0b0c0c80; }
+#shot-img { display: block; max-width: min(1100px, 100%); max-height: calc(100vh - 150px); border-radius: 4px; }
+#shot > div { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 14px; }
+#shot-save { background: var(--sun); color: #2a1c00; }
+#shot-note { margin: 0; color: var(--mute); }
+#apples-list b { font-size: 15px; white-space: nowrap; }
+body.touch #photo { bottom: calc(20px + env(safe-area-inset-bottom)); left: auto; right: 8px; translate: none; grid-template-columns: 1fr 1fr; gap: 4px 14px; max-width: calc(100% - 180px); padding: 6px 14px 8px; }
+body.touch #photo .keys { display: none; }
+body.touch #photo-do { grid-column: 1 / -1; }
+body.touch #photo-looks { gap: 0 14px; }

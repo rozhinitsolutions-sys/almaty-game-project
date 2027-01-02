@@ -60,6 +60,7 @@ export class ShopUi {
     $('shop-paints').replaceChildren(...S.paints.map(([name, hex], i) => {
       const b = document.createElement('button');
       b.type = 'button'; b.id = `shop-paint-${i}`; b.style.background = css(hex); b.title = name; b.setAttribute('aria-label', name); b.setAttribute('aria-pressed', String(career.paint[career.current] === i));
+      if (i === S.gold && !career.golden()) { b.disabled = true; b.title = `${name}: за все золотые яблоки`; b.setAttribute('aria-label', b.title); b.style.opacity = '0.3'; }
       b.addEventListener('click', () => this.done(career.respray(i), S.paint, `Покрасили: ${name.toLowerCase()}`));
       return b;
     }));

@@ -104,6 +104,7 @@
   <li class="ride"><kbd>E</kbd> выйти или попросить остановиться</li>
   <li class="ride"><kbd>V</kbd> камера, вид из салона</li>
   <li class="walk drive bike"><kbd>M</kbd> карта города</li>
+  <li class="walk drive bike plane heli extra"><kbd>P</kbd> фото</li>
   <li class="walk drive"><kbd>Esc</kbd> меню, места и полёт</li>
   <li class="plane heli fall cabin ride"><kbd>Esc</kbd> меню</li>
 </ul>
@@ -119,6 +120,18 @@
   <section id="atlas-card" hidden><p><b id="atlas-name"></b><span id="atlas-far"></span></p><button type="button" id="atlas-ride">Вызвать машину: сразу там</button><button type="button" id="atlas-lead">Показать дорогу</button></section>
   <button type="button" id="atlas-close">Закрыть</button>
   <p id="atlas-osm">© OpenStreetMap contributors</p>
+</dialog>
+<section id="photo" aria-label="Режим фото" hidden>
+  <div id="photo-looks" class="pick" role="group" aria-label="Цвет"></div>
+  <label>Время <output id="photo-clock"></output><input id="photo-time" type="range" min="0" max="23.98" step="0.02"></label>
+  <label>Приближение<input id="photo-zoom" type="range" step="0.5"></label>
+  <div id="photo-do"><button type="button" id="photo-snap">Снять</button><button type="button" id="photo-turn" hidden>Повернуть героя</button><button type="button" id="photo-close">Закрыть</button></div>
+  <p class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> лететь, <kbd>Пробел</kbd> и <kbd>Q</kbd> выше и ниже, мышь с зажатой кнопкой поворачивает, колесо приближает, <kbd>P</kbd> снимает</p>
+</section>
+<div id="flash" aria-hidden="true"></div>
+<dialog id="shot" aria-label="Снимок">
+  <img id="shot-img" alt="Снимок из игры">
+  <div><button type="button" id="shot-save">Сохранить</button><button type="button" id="shot-share" hidden>Отправить</button><button type="button" id="shot-again">Снять ещё</button><p id="shot-note" role="status"></p></div>
 </dialog>
 <div id="curtain" aria-hidden="true"></div>
 
@@ -156,7 +169,12 @@
         <button id="to-plane" type="button">К самолёту</button>
         <button id="to-heli" type="button">К вертолёту</button>
         <button id="restart" type="button">Вернуться на Арбат</button>
+        <button id="to-photo" type="button">Сделать фото</button>
       </div>
+    </section>
+    <section class="tasks" hidden><h2>Золотые яблоки</h2>
+      <p id="apples-note"></p>
+      <div id="apples-list"></div>
     </section>
     <section class="tasks" hidden><h2>Места города</h2>
       <p id="tasks-spots"></p>

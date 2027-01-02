@@ -46,7 +46,9 @@ import { SignalsView } from './signals';
 import { PlatesView } from './platesView';
 import { createSky, Daylight } from './sky';
 import { CallView } from './callView';
+import { FreeCamera } from './freeCamera';
 import { MissionView } from './missionView';
+import { ApplesView } from './applesView';
 import { TrialsView } from './trialsView';
 import { StreetLight } from './streetLight';
 import { STATIC_LAYER, SunShadow } from './sun';
@@ -114,6 +116,7 @@ export class View {
   private readonly street: StreetLight | null = null;
   private readonly trials: TrialsView | null = null;
   private readonly missions: MissionView | null = null;
+  private readonly apples: ApplesView | null = null;
   private readonly calls: CallView | null = null;
   /** Машина соперника из миссии. */
   private readonly rival: CarView | null = null;
@@ -158,6 +161,7 @@ export class View {
     this.sim = sim;
     this.zero = CONFIG.city.altitude;
     const { scene } = this, { model } = sim, noise = (this.noise = createNoiseMap()), city = model.kind === 'city' ? model : null;
+    this.free = new FreeCamera((ax, ay, az, bx, by, bz) => sim.clearFraction(ax, ay, az, bx, by, bz), (x, z) => model.heightAt(x, z));
     this.chase = new ChaseCamera(model, (ax, ay, az, bx, by, bz) => sim.clearFraction(ax, ay, az, bx, by, bz));
     this.post = new Post(TIERS[R.autoTier]!);
     this.daylight = new Daylight(sim.clock);
@@ -220,6 +224,7 @@ export class View {
     if (sim.race) { this.race = new RaceView(sim.race, assets.cars); scene.add(this.race.group); }
     if (sim.trials) { this.trials = new TrialsView(sim.trials); scene.add(this.trials.group); }
     if (sim.calls) { this.calls = new CallView(sim.calls, noise); scene.add(this.calls.group); }
+    if (sim.apples) { this.apples = new ApplesView(sim.apples, noise); scene.add(this.apples.mesh); }
     if (sim.missions) { this.missions = new MissionView(sim.missions); this.rival = new CarView(sim.missions.rival.car, assets.cars, noise); this.rival.group.visible = false; scene.add(this.missions.group, this.rival.group); }
     this.friends = new FriendsView(sim.friends, assets.cars, noise, this.crowd, { plane: this.plane, heli: this.heli, chute: this.chute }, (g) => renderer.compileAsync(g, this.chase.camera, scene));
     scene.add(this.friends.group);
@@ -350,6 +355,17 @@ export class View {
     return p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
   }
   private readonly pin = new THREE.Vector3();
+
+  /** Свободная камера режима фото. */
+  readonly free: FreeCamera;
+  private ratio = 0;
+  /** Один кадр крупнее обычного для снимка: холст нужно прочитать сразу. Потом settle(). */
+  still(width: number): HTMLCanvasElement {
+    const r = this.renderer, most = Math.min(3, Math.max(r.getPixelRatio(), width / innerWidth));
+    this.ratio = r.getPixelRatio(); if (most > this.ratio) { r.setPixelRatio(most); this.render(); }
+    return r.domElement;
+  }
+  settle(): void { if (this.renderer.getPixelRatio() !== this.ratio) { this.renderer.setPixelRatio(this.ratio); this.render(); } }
 
   resize(): void {
     const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
@@ -482,7 +498,7 @@ export class View {
     this.rally?.update();
     this.race?.update(alpha, sim.car.spec.look.shape);
     this.car.hero = this.crowd.driving = sim.inCar && this.chase.mode !== 'hood';
-    const cab = (this.crowd.inside = sim.inCar && this.chase.mode === 'cab' && !this.scenic);
+    const cab = (this.crowd.inside = sim.inCar && this.chase.mode === 'cab' && !this.scenic && !this.free.on);
     this.helm.update((sim.host?.car ?? sim.car).steerAngle, dt);
     if (cab) this.fill(dt);
     this.car.indoors(cab ? this.panel : null, night, dt);
@@ -502,6 +518,7 @@ export class View {
       this.airlift?.update(dt, night, camera.position, glows);
       if (sim.mode === 'heli') { this.heli.seat(this.crowd.cabin); this.crowd.hideHero = cockpit; }
     }
+    this.apples?.update(dt, camera.position, glows);
     this.friends.update(alpha, dt, night, camera.position, glows, this.street, this.car, sim.friends.me, sim.friends);
     const lift = sim.mode === 'ride' ? this.friends.carOf(sim.host!) : null;
     this.crowd.riding = lift !== null && !chase.inside;
@@ -526,6 +543,7 @@ export class View {
     else if (sim.mode === 'fall') { focus.copy(this.crowd.hero); chase.sky(sim.chute!, focus, dt); }
     else if (sim.mode === 'ride') { const { pos, prevPos, rot } = sim.host!.car; if (lift) focus.copy(lift.position); else focus.set(prevPos.x + (pos.x - prevPos.x) * alpha, prevPos.y + (pos.y - prevPos.y) * alpha, prevPos.z + (pos.z - prevPos.z) * alpha); chase.update(sim.host!.car, focus, lift ? lift.quaternion : this.spin.set(rot.x, rot.y, rot.z, rot.w), dt, lift && chase.inside ? this.eye : null); }
     else { focus.copy(this.car.position); chase.update(sim.car, focus, this.car.quaternion, dt, cab ? this.eye : null); }
+    if (this.free.on) this.free.aim(camera);
     this.traffic?.update(alpha, camera, night, glows, this.street!);
     const c = camera.position;
     this.signals?.knock(sim.felled); this.plates?.update(focus.x, focus.z, sim.felled);

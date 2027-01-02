@@ -91,6 +91,8 @@ export class CrowdView {
     hero.colours.set(h.skin, 0);
     return hero;
   }
+  /** Повернуть стоящего героя сразу. */
+  face(yaw: number): void { this.was[0] = this.now[0] = this.course = yaw; }
   /** Вес тела героя: подаётся вперёд при разгоне, назад при торможении и внутрь поворота. */
   private push = 0; private bank = 0; private pace = 0; private course = 0;
   private weigh(w: Simulation['walker'], dt: number): void {

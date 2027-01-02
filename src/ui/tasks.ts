@@ -1,5 +1,6 @@
 import { CONFIG } from '../config';
 import type { Simulation } from '../sim/simulation';
+import type { Place } from '../sim/guide';
 import type { Trial } from '../sim/trials';
 
 const MEDALS = ['золото', 'серебро', 'бронза'], Q = CONFIG.quests, km = new Set(['road', 'clean', 'night']);
@@ -12,8 +13,9 @@ export class TasksUi {
   private readonly sim: Simulation;
   private readonly race: (course: number) => void;
   private readonly attempt: (t: Trial) => void;
-  constructor(sim: Simulation, race: (course: number) => void, attempt: (t: Trial) => void) {
-    this.sim = sim; this.race = race; this.attempt = attempt;
+  private readonly lead: (p: Place) => void;
+  constructor(sim: Simulation, race: (course: number) => void, attempt: (t: Trial) => void, lead: (p: Place) => void) {
+    this.sim = sim; this.lead = lead; this.race = race; this.attempt = attempt;
     if (!sim.quests) return;
     for (const e of document.querySelectorAll<HTMLElement>('#menu .tasks')) e.hidden = false;
     const menu = $('menu') as HTMLDialogElement;
@@ -42,6 +44,17 @@ export class TasksUi {
         const b = make('button'), { title, unit } = CONFIG.trials.kinds[t.kind], n = (v: number): string => v.toLocaleString('ru-RU');
         b.type = 'button'; b.append(make('span', t.title), make('b', `${'★'.repeat(t.stars)}${'☆'.repeat(3 - t.stars)}`), make('small', `${title}${t.best ? `, рекорд ${n(t.best)}` : ''}${t.stars < 3 ? `, ${'★'.repeat(t.stars + 1)} за ${n(t.goals[t.stars]!)}${t.kind === 'radar' ? ` ${unit}` : ''}` : ''}`));
         b.addEventListener('click', () => { ($('menu') as HTMLDialogElement).close(); this.attempt(t); });
+        return b;
+      }));
+    }
+    const { apples } = this.sim;
+    if (apples) {
+      const { list } = CONFIG.apples, n = apples.found.size, me = this.sim.player;
+      $('apples-note').textContent = apples.done ? 'Все тридцать найдены. Золотая краска ждёт в автосалоне.' : `Найдено ${n} из ${list.length}. Спрятаны во дворах, у известных мест и на двух крышах, куда садится вертолёт. За все дают золотую краску. Ближайшие:`;
+      $('apples-list').replaceChildren(...apples.nearest(me.x, me.z).map(({ i, far }) => {
+        const b = make('button'), a = list[i]!;
+        b.type = 'button'; b.append(make('span', a.title), make('b', far < 950 ? `${Math.max(1, Math.round(far / 50)) * 50} м` : `${(far / 1000).toFixed(1).replace('.', ',')} км`), make('small', a.where));
+        b.addEventListener('click', () => { ($('menu') as HTMLDialogElement).close(); this.lead({ id: 'apple', title: a.where.split(',')[0]!, ...apples.hazy(i) }); });
         return b;
       }));
     }

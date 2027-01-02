@@ -37,7 +37,10 @@ export class Career {
     this.drive(id);
     return 'ok';
   }
+  /** Открыта ли золотая краска. */
+  golden: () => boolean = () => false;
   respray(i: number): Deal {
+    if (i === S.gold && !this.golden()) return 'poor';
     if (this.paint[this.current] === i || !S.paints[i]) return 'have';
     if (!this.pay(S.paint)) return 'poor';
     this.paint[this.current] = i; this.version++;

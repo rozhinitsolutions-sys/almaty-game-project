@@ -196,7 +196,9 @@ export class Post {
       c.mulAssign(this.exposure);
       const q = at.sub(0.5).mul(vec2(1.05, 0.95)), vignette = float(1).sub(dot(q, q).mul(P.vignette));
       c.mulAssign(vignette);
-      const film = grade(filmic(c));
+      // Вид снимка: насыщенность, тепло, контраст и тёмные края. В игре ничего не меняет.
+      const t = this.tone, plain = grade(filmic(c)).toVar() as unknown as V3, tinted = mix(vec3(luma(plain)), plain, t.x).mul(vec3(t.y.add(1), 1, t.y.oneMinus())).max(0);
+      const film = tinted.div(0.18).max(1e-5).pow(t.z).mul(0.18).mul(dot(q, q).mul(t.w).mul(1.6).oneMinus().max(0)) as unknown as V3;
       const noise = interleavedGradientNoise(screenCoordinate.xy).sub(0.5).div(255);
       return vec4(encode(film).add(noise), 1);
     })(), 'Кадр');
@@ -241,6 +243,9 @@ export class Post {
     this.pass(renderer, this.rays, this.mats.rays);
   }
 
+  /** Насыщенность, тепло, контраст, тёмные края: вид снимка. */
+  private readonly tone = uniform(new THREE.Vector4(1, 0, 1, 0));
+  tint(t: readonly [number, number, number, number]): void { this.tone.value.set(...t); }
   /** Куда рисуется сцена, в нужном размере. */
   sized(renderer: THREE.WebGPURenderer): THREE.RenderTarget { this.resize(renderer); return this.main; }
 

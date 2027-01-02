@@ -24,6 +24,7 @@ import { CAR, type Friend, Friends, type Puppet, seatsOf } from './friends';
 import { Guide, type Place } from './guide';
 import { Police } from './police';
 import { Tour } from './tour';
+import { Apples } from './apples';
 import { Airlift } from './airlift';
 import { Race } from './race';
 import { Rally } from './rally';
@@ -86,6 +87,8 @@ export class Simulation {
   readonly tour: Tour | null = null;
   /** Рейсы вертолёта на крыши. */
   readonly airlift: Airlift | null = null;
+  /** Золотые яблоки по городу. */
+  readonly apples: Apples | null = null;
   /** Канатка на Кок-Тобе. */
   /** Канатка, у которой сейчас герой. */
   cable: CableRide | null = null;
@@ -173,6 +176,8 @@ export class Simulation {
       this.driver.gift = () => this.career!.gift();
       this.rally = new Rally(this.friends, router, this.car, (x, z, yaw) => model.roadAt(x, z, yaw));
       this.quests = new Quests(this.car, wallet, this.rally, this.stunts, this.trials, this.driver);
+      this.apples = new Apples((x, z, roof) => Math.max(roof ? this.air!.deck(x, z) : -Infinity, model.inside(x, z) ? model.topAt(x, z) : model.heightAt(x, z)), wallet, this.driver);
+      this.career.golden = () => this.apples!.done;
       this.guide = new Guide(router, this.car, this.race?.start ?? start);
       this.police = new Police(model, this.physics, router, this.traffic, this.people, this.bodies, this.parkedCars!, this.car, wallet, seed);
       this.theft = new Theft(this.physics, this.car, this.traffic, this.parkedCars!, this.people, this.career, this.police);
@@ -286,6 +291,7 @@ export class Simulation {
     this.errands();
     // Идём или едем: смотрим, что за место рядом. С воздуха город не открывается.
     this.quests?.step(this.inCar && this.leaving <= 0 && !this.rally?.held, this.inCar || this.onFoot || mode === 'ride', this.clock.night, p.x, p.z);
+    if (mode === 'foot' || mode === 'car' || mode === 'heli') this.apples?.step(p.x, p.y, p.z, !this.onFoot || this.walker.mount !== 0);
     this.propPrev.set(this.propCurr);
     this.readProps();
     if (aloft || mode === 'cabin' || mode === 'ride') return;

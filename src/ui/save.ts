@@ -48,7 +48,7 @@ const QUESTS = 'almaty.quests.v1';
 type Laps = ({ time: number; medal: number } | null)[];
 type Stars = Record<string, [number, number]>;
 /** Задания, открытые места, рекорды заездов и звёзды испытаний. Испорченное отбрасывается целиком. */
-export function parseQuests(raw: string | null): { quests: QuestSave; laps: Laps; trials: Stars; missions: Stars } | null {
+export function parseQuests(raw: string | null): { quests: QuestSave; laps: Laps; trials: Stars; missions: Stars; apples: string[] } | null {
   if (!raw) return null;
   try {
     const o = JSON.parse(raw) as Record<string, unknown>, day = num(o.day, 0, 1e6), seen = num(o.seen, 0, 2 ** 31), streak = num(o.streak, 0, 1e5), last = num(o.last, 0, 1e6), { count, paid, spots, laps } = o, trials: Stars = {}, missions: Stars = {};
@@ -57,7 +57,7 @@ export function parseQuests(raw: string | null): { quests: QuestSave; laps: Laps
     for (const [id, q] of Object.entries((o.trials ?? {}) as Record<string, unknown>).slice(0, 200)) { const a = Array.isArray(q) ? num(q[0], 0, 3) : null, b = Array.isArray(q) ? num(q[1], 0, 1e6) : null; if (a !== null && b !== null) trials[id] = [Math.round(a), b]; }
     for (const [id, q] of Object.entries((o.missions ?? {}) as Record<string, unknown>).slice(0, 100)) { const a = Array.isArray(q) ? num(q[0], 0, 3) : null, b = Array.isArray(q) ? num(q[1], 0, 1e5) : null; if (a !== null && b !== null) missions[id] = [a, b]; }
     return {
-      trials, missions,
+      trials, missions, apples: Array.isArray(o.apples) ? o.apples.filter((v): v is string => typeof v === 'string').slice(0, 100) : [],
       quests: { set: num(o.set, 0, 1000) ?? 0, day, seen, streak, last, count: count as number[], paid: paid.map((v) => v === true), spots: spots.filter((v): v is string => typeof v === 'string').slice(0, 100) },
       laps: CONFIG.rally.courses.map((_, i) => { const q = laps[i] as unknown[] | null, time = num(q?.[0], 5, CONFIG.rally.longest), medal = num(q?.[1], 0, 3); return time === null || medal === null ? null : { time, medal: Math.round(medal) }; }),
     };
@@ -67,11 +67,11 @@ export function loadQuests(sim: Simulation): void {
   let s: ReturnType<typeof parseQuests> = null;
   try { s = parseQuests(localStorage.getItem(QUESTS)); } catch { /* хранилище недоступно */ }
   if (!s || !sim.quests || !sim.rally) return;
-  sim.quests.recall(s.quests); sim.trials?.recall(s.trials); sim.missions?.recall(s.missions); s.laps.forEach((l, i) => { sim.rally!.records[i] = l; });
+  sim.quests.recall(s.quests); sim.trials?.recall(s.trials); sim.missions?.recall(s.missions); sim.apples?.recall(s.apples); s.laps.forEach((l, i) => { sim.rally!.records[i] = l; });
 }
 export function writeQuests(sim: Simulation): void {
   if (!sim.quests || !sim.rally) return;
-  try { localStorage.setItem(QUESTS, JSON.stringify({ ...sim.quests.save(), trials: sim.trials?.save() ?? {}, missions: sim.missions?.save() ?? {}, laps: sim.rally.records.map((r) => (r ? [Math.round(r.time * 100) / 100, r.medal] : null)) })); } catch { /* места нет: дела живут до закрытия вкладки */ }
+  try { localStorage.setItem(QUESTS, JSON.stringify({ ...sim.quests.save(), trials: sim.trials?.save() ?? {}, missions: sim.missions?.save() ?? {}, apples: sim.apples?.save() ?? [], laps: sim.rally.records.map((r) => (r ? [Math.round(r.time * 100) / 100, r.medal] : null)) })); } catch { /* места нет: дела живут до закрытия вкладки */ }
 }
 
 const RACE = 'almaty.race.v1';

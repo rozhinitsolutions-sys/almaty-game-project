@@ -27,6 +27,9 @@ export class Clock {
     this.place();
   }
 
+  /** Поставить часы на нужное время сразу. */
+  set(hours: number): void { this.hours = ((hours % 24) + 24) % 24; this.place(); }
+
   private place(): void {
     // Солнце в зените около 12:50 по местному времени, склонение как в начале сентября.
     const a = ((this.hours - 12.85) / 24) * Math.PI * 2, d = C.declination;

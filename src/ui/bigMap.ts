@@ -118,6 +118,13 @@ export class BigMap {
     const { missions, trials, friends } = sim;
     if (missions) for (const m of missions.list) if (!m.stars && missions.open(m.i)) { const x = X(m.start.x), y = Y(m.start.z); g.beginPath(); g.moveTo(x, y - 9); g.lineTo(x + 9, y); g.lineTo(x, y + 9); g.lineTo(x - 9, y); g.closePath(); g.fillStyle = SUN; g.fill(); g.lineWidth = 2; g.strokeStyle = DARK; g.stroke(); g.fillStyle = DARK; g.font = `700 12px ${FONT}`; g.fillText('!', x, y + 1); }
     if (trials && k > 0.16) { g.font = `15px ${FONT}`; for (const t of trials.list) if (t.stars < 3) write('★', X(t.gate.x), Y(t.gate.z), t.stars ? '#b9bcbd' : SUN); }
+    const { apples } = sim, orchard = CONFIG.apples;
+    if (apples) {
+      for (const a of orchard.list) if (apples.found.has(a.id)) { g.beginPath(); g.arc(X(a.at[0]), Y(a.at[1]), 3.5, 0, 7); g.fillStyle = SUN; g.fill(); }
+      g.lineWidth = 2; g.strokeStyle = SUN; g.setLineDash([7, 6]);
+      for (const { i } of apples.nearest(sim.player.x, sim.player.z)) { const c = apples.hazy(i); g.beginPath(); g.arc(X(c.x), Y(c.z), Math.max(9, orchard.blur * k), 0, 7); g.stroke(); }
+      g.setLineDash([]);
+    }
     for (const f of friends.list) if (f.on) { dot(f.at.x, f.at.z, 7, CONFIG.online.colours[f.slot]!); }
     if (!sim.inCar) dot(sim.car.pos.x, sim.car.pos.z, 6, '#b9bcbd');
     const p = sim.player, yaw = sim.onFoot ? sim.walker.yaw : sim.craft ? sim.craft.yaw : sim.car.yaw;

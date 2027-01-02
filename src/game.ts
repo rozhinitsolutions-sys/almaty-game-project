@@ -37,6 +37,8 @@ import { ComboHud } from './ui/comboHud';
 import { loadCity, loadRegion } from './world/loader';
 import { FOLDERS } from './world/folders';
 import { Records } from './ui/records';
+import type { Place } from './sim/guide';
+import { PhotoMode } from './ui/photo';
 import { TasksUi } from './ui/tasks';
 import { progress } from './world/progress';
 import { createTestground } from './world/testground';
@@ -140,7 +142,8 @@ export class Game {
     // Сценарии проверки и вкладки, изображающие друзей, ничего не запоминают.
     const query = new URLSearchParams(location.search), keep = (!query.has('test') || query.has('save')) && query.get('online') !== 'tabs';
     this.records = new Records(sim, this.settings, keep); this.online.records = this.records;
-    new TasksUi(sim, (course) => this.solo(course), (t) => { void this.attempt(t); });
+    new TasksUi(sim, (course) => this.solo(course), (t) => { void this.attempt(t); }, (p) => this.lead(p));
+    document.getElementById('to-photo')!.addEventListener('click', () => { if (this.intro) return; (document.getElementById('menu') as HTMLDialogElement).close(); this.photo(); });
     this.panels = new Panels((k) => this.action(k === 0 ? 'yes' : k === 1 ? 'more' : 'no'));
     const hand: Stagehand = { say: (t, ms) => this.hud.say(t, ms), cheer: (w, k) => this.audio.cheer(w, k), tied: () => this.tied(), move: (p) => this.move(p), fly: () => this.toHeli() };
     if (sim.missions) this.story = new Story(sim, sim.missions, this.panels, hand);
@@ -470,7 +473,9 @@ export class Game {
     if (!this.probe) this.online.frame(now, !this.intro);
     this.audio.cabin = this.view.chase.mode === 'cab' || this.sim.mode === 'ride';
     this.audio.update(this.sim, this.view.chase.heading, dt);
+    if (this.camera?.open) this.camera.frame(dt);
     this.view.render();
+    this.camera?.after();
     this.probe?.add(elapsed, performance.now() - began);
     this.measure(now, elapsed);
   };
@@ -680,9 +685,12 @@ export class Game {
     hud.say(`Теперь у вас «${CONFIG.cars[id].name}»`, 3000);
   }
   private go(i: number): void {
-    const { sim, hud } = this, p = sim.guide?.places[i];
+    const p = this.sim.guide?.places[i];
     if (!p) return;
-    this.toTrial = false;
+    this.lead(p);
+  }
+  private lead(p: Place): void {
+    const { sim, hud } = this; this.toTrial = false;
     if (sim.lead(p)) hud.say(sim.onFoot ? `${p.title}: садитесь в машину, дорога на карте` : `${p.title}: дорога на карте`, 4000); else hud.say('Отсюда на машине не проехать', 3200);
   }
 
@@ -695,6 +703,8 @@ export class Game {
     const { rally, quests, driver, trials } = sim;
     if (driver.news.length && performance.now() > this.toldUntil) { hud.say(driver.news.shift()!, 5000); this.audio.cheer('level'); this.toldUntil = performance.now() + 5000; }
     if (quests?.news.length && performance.now() > this.toldUntil) { hud.say(quests.news.shift()!, 4200); this.toldUntil = performance.now() + 4200; }
+    const apple = sim.apples?.news;
+    if (apple?.length && (apple[0]!.big || performance.now() > this.toldUntil)) { const n = apple.shift()!; hud.say(n.text, 4200); if (n.big) this.audio.cheer(sim.apples!.done ? 'level' : 'star'); this.toldUntil = performance.now() + (n.big ? 2600 : 4200); }
     if (rally) {
       document.body.classList.toggle('rally', rally.on || (this.story?.timing ?? false));
       if (rally.travel) void this.line();
@@ -876,6 +886,7 @@ export class Game {
     if (this.stopped) return;
     if (this.probe) { if (a === 'menu') location.reload(); return; }
     if (this.intro) { if (a === 'menu') this.paused = this.hud.toggleMenu(); return; }
+    if (this.camera?.open) { if (a === 'menu') this.camera.back(); else if (a === 'photo') this.camera.snap(); return; }
     if (this.atlas?.open) { if (a === 'menu' || a === 'map') this.atlas.hide(); return; }
     if (a === 'menu') { this.paused = this.audio.paused = this.hud.toggleMenu(); if (this.paused) this.input.release(); return; }
     if (this.paused) return;
@@ -885,6 +896,7 @@ export class Game {
     else if (a === 'door') this.door();
     else if (a === 'recover') { this.recovered(); }
     else if (a === 'map') this.chart();
+    else if (a === 'photo') this.photo();
     else if (a === 'gear') this.gear();
     else if (a === 'flaps') this.flaps();
     else if (a === 'radio') this.tune();
@@ -895,6 +907,15 @@ export class Game {
       this.applySettings();
       this.hud.say(this.settings.volume > 0 ? 'Звук включён' : 'Звук выключен');
     }
+  }
+
+  private camera: PhotoMode | null = null;
+  /** Режим фото: всё замирает, камера отходит от героя. */
+  private photo(): void {
+    const { sim, view } = this;
+    if (sim.mode === 'cabin' || sim.mode === 'ride' || sim.rally?.on) { this.hud.say('Здесь фото не снять: сначала доедьте', 2500); return; }
+    this.camera ??= new PhotoMode(sim, view, this.input, view.renderer.domElement, () => this.audio.menu('pick', 1.7), () => { this.paused = this.audio.paused = false; this.audio.unlock(); this.input.grab(); });
+    this.paused = this.audio.paused = true; this.input.release(); this.hud.hush(); this.camera.show();
   }
 
   private atlas: BigMap | null = null;
@@ -962,7 +983,7 @@ export class Game {
     const { sim, view } = this;
     sim.resetProps();
     sim.restart(at, at !== undefined);
-    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } sim.rally?.records.fill(null); this.bestSaved = 0; sim.wallet.money = 0; sim.driver.recall(0); sim.trials?.recall({}); sim.missions?.recall({}); sim.quests?.reset(); this.wallet?.settle(); }
+    if (wipe) { clearSave(); sim.clock.hours = CONFIG.clock.start; sim.career?.reset(); if (sim.race) { sim.race.best = null; sim.race.medal = 3; } sim.rally?.records.fill(null); this.bestSaved = 0; sim.wallet.money = 0; sim.driver.recall(0); sim.trials?.recall({}); sim.missions?.recall({}); sim.quests?.reset(); sim.apples?.reset(); this.wallet?.settle(); }
     view.skids.clear();
     view.smoke.clear();
     this.wasMode = this.input.mode = sim.mode;
