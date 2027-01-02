@@ -163,7 +163,7 @@ export function trims(c: CarShape, a: Assembly, fine: boolean): void {
     a.add(new THREE.PlaneGeometry(0.19, 0.118).rotateY(Math.PI).translate(s * (mx + 0.045), my, mz - 0.0315), PART.mirror, 1);
     if (fine) a.add(rbox(0.1, 0.03, 0.05, 0.012, 1).translate(s * (mx - 0.06), my - 0.05, mz + 0.02), PART.black, 0.8);
     for (const [z, y] of c.handles) {
-      if (!fine) continue;
+      if (!fine || c.electric) continue;
       const x = wide(y) + 0.012;
       a.add(rbox(0.026, 0.03, 0.17, 0.011, 2).translate(s * x, y, z), c.id === 'classic' ? PART.chrome : PART.paint, 1);
     }
@@ -179,7 +179,7 @@ export function trims(c: CarShape, a: Assembly, fine: boolean): void {
     const o = V(x, w0[1] + 0.012, w0[0] + 0.012).addScaledVector(up, 0.012), tip = o.clone().add(V(-0.44, 0, 0)).addScaledVector(along, 0.11).addScaledVector(up, 0.012);
     a.add(rod(o, tip, 0.006, 5, 0.004), PART.black, 0.8).add(rod(tip.clone().add(V(-0.13, 0, 0)).addScaledVector(along, 0.02), tip.clone().add(V(0.22, 0, 0)).addScaledVector(along, -0.035), 0.006, 5), PART.black, 0.8);
   }
-  a.add(rod(V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + 0.3), V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + (c.id === 'classic' ? -0.005 : 0.05)), 0.028, 12), PART.chrome, 0.6);
+  if (!c.electric) a.add(rod(V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + 0.3), V(-0.52, c.sill + (c.id === 'classic' ? -0.03 : 0.03), Math.min(...zs) + (c.id === 'classic' ? -0.005 : 0.05)), 0.028, 12), PART.chrome, 0.6);
 }
 
 /** Хром старого седана: бамперы, решётка, круглые фары, указатели поворота. */

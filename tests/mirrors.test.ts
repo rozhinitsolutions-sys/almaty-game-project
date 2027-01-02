@@ -14,7 +14,7 @@ describe('зеркала', () => {
       expect(plates.map((p) => p.side), c.id).toEqual([0, 1, -1]);
       for (const { geometry, centre, normal, side } of plates) {
         const a = geometry.getAttribute('position'), p = new THREE.Vector3(), n = new THREE.Vector3(), seen = (q: THREE.Vector3) => { n.copy(normal); if (side) n.addScaledVector(q.clone().sub(centre), 1 / M.radius); return q.clone().sub(eye).normalize().reflect(n.normalize()); };
-        const mid = seen(centre); expect(mid.z, c.id).toBeLessThan(-0.9); expect(Math.sign(Math.round(mid.x * 50)), `${c.id} ${side}`).toBe(side);
+        const mid = seen(centre); expect(mid.z, c.id).toBeLessThan(-0.9); expect(Math.sign(Math.round(mid.x * 50)) + 0, `${c.id} ${side}`).toBe(side);
         for (let i = 0; i < a.count; i++) { const d = seen(p.fromBufferAttribute(a, i)); expect(Math.abs(d.x / d.z), `${c.id} ${side} вбок`).toBeLessThan(M.lens[0]!); expect(Math.abs(d.y / d.z), `${c.id} ${side} вверх`).toBeLessThan(M.lens[1]!); }
       }
       // Среднее зеркало висит внутри, за лобовым стеклом.

@@ -159,10 +159,12 @@ export class Missions {
     this.active = m; this.host = this.me; this.friend = null; this.n++; this.tries = 0;
     this.reset(m.start);
     this.phase = 'run'; this.version++;
-    if (!seated || Math.hypot(m.start.x - here.x, m.start.z - here.z) > M.near * 2 || m.plan.steps[0]!.do === 'race') this.go(m.start, false); else this.enter(0);
+    if (!seated || Math.hypot(m.start.x - here.x, m.start.z - here.z) > M.near * 2 || m.plan.steps[0]!.do === 'race') this.go(m.start, false); else { this.mend(); this.enter(0); }
   }
   private reset(start: Pose): void { this.time = this.hits = this.fails = this.step = 0; this.cargo = 1; this.result = null; Object.assign(this.check, { step: 0, time: 0, hits: 0, cargo: 1, heli: false }); Object.assign(this.check.pose, start); }
-  private go(pose: Pose, heli: boolean): void { this.moving = true; this.rival.stop(); this.guide.stop(); this.travel = { pose: { ...pose }, heli }; }
+  /** Миссию и повтор начинают на целой машине: иначе после аварии срок уже не выдержать. */
+  private mend(): void { this.car.dents.fill(0); }
+  private go(pose: Pose, heli: boolean): void { this.mend(); this.moving = true; this.rival.stop(); this.guide.stop(); this.travel = { pose: { ...pose }, heli }; }
   /** Игрок на месте. */
   arrive(): void { this.travel = null; this.moving = false; if (this.phase === 'run') this.enter(this.step); }
   /** Закончить. Пустая причина — молча. */

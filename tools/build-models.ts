@@ -2,7 +2,7 @@
 // Кузова строятся по силуэтам из src/world/carShapes.ts, люди — из базовой сетки MakeHuman (CC0).
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { CAR_SHAPES, type CarShape } from '../src/world/carShapes.ts';
+import { CAR_SHAPES, isOwn, type CarShape } from '../src/world/carShapes.ts';
 import { simplify, surfaceNets } from './mesh.ts';
 import { packModels, type PackedMesh } from '../src/world/models.ts';
 import { glassOf, nichesOf } from '../src/world/carMaps.ts';
@@ -89,12 +89,12 @@ function raster2(f: (x: number, y: number) => number, x0: number, y0: number, w:
 function buildCars(): void {
   const list: PackedMesh[] = [];
   for (const c of CAR_SHAPES) {
-    const zs = c.side.map((p) => p[0]), top = Math.max(...c.side.map((p) => p[1])), w = Math.max(...c.plan.map((p) => p[1])) + 0.05, own = c.id === 'classic' || c.id === 'offroad' || c.id === 'coupe' || c.id === 'cab', hero = c.id === 'classic', glass = glassOf(c);
+    const zs = c.side.map((p) => p[0]), top = Math.max(...c.side.map((p) => p[1])), w = Math.max(...c.plan.map((p) => p[1])) + 0.05, own = isOwn(c.id), hero = c.id === 'classic', glass = glassOf(c);
     const field = carField(c);
     /** Где борт: нужно, чтобы отбортовка арки шла точно по нему. */
     const skin = (y: number, z: number): number => { for (let x = w; x > w - 0.3; x -= 0.002) if (field(x, y, z) < 0) return x; return NaN; };
     const raw = surfaceNets(field, [-w, 0.05, Math.min(...zs) - 0.06], [w, top + 0.06, Math.max(...zs) + 0.06], own ? 0.017 : 0.021);
-    const lods = (own ? [c.id === 'cab' || c.id === 'offroad' ? 13000 : c.id === 'classic' ? 11000 : 7000, 2600, 520] : [5450, 1650, 280]).map((n) => simplify(raw, n, 0.8, 0.02));
+    const lods = (own ? [c.id === 'coupe' ? 5000 : c.id === 'classic' ? 11000 : c.id === 'cab' || c.id === 'offroad' ? 12000 : 9000] : [5450, 1650, 280]).map((n) => simplify(raw, n, 0.8, 0.02));
     // Стёкла отдельно: та же поверхность там, где есть проём.
     const l = lods[0]!, clear: number[] = [];
     for (let i = 0; i < l.idx.length; i += 3) {
@@ -105,8 +105,9 @@ function buildCars(): void {
     const map = new Map<number, number>(), pos: number[] = [], nor: number[] = [], idx = clear.map((v) => { let m = map.get(v); if (m === undefined) { m = map.size; map.set(v, m); pos.push(l.pos[v * 3]!, l.pos[v * 3 + 1]!, l.pos[v * 3 + 2]!); nor.push(l.nor[v * 3]!, l.nor[v * 3 + 1]!, l.nor[v * 3 + 2]!); } return m; });
     const full = new Assembly(), plain = new Assembly();
     wells(c, full, own ? 28 : 14, skin); cabin(c, full); trims(c, full, true); if (hero) classicTrim(c, full);
-    wells(c, plain, 8, skin); trims(c, plain, false);
-    list.push(full.pack(`${c.id}0`, l), plain.pack(`${c.id}1`, lods[1]!), new Assembly().pack(`${c.id}2`, lods[2]!), { name: `${c.id}g`, position: Float32Array.from(pos), normal: Float32Array.from(nor), index: Uint32Array.from(idx) });
+    list.push(full.pack(`${c.id}0`, l));
+    if (!own) { wells(c, plain, 8, skin); trims(c, plain, false); list.push(plain.pack(`${c.id}1`, lods[1]!), new Assembly().pack(`${c.id}2`, lods[2]!)); }
+    list.push( { name: `${c.id}g`, position: Float32Array.from(pos), normal: Float32Array.from(nor), index: Uint32Array.from(idx) });
     { const d = new Assembly(); driver(c, d); list.push(d.pack(`${c.id}d`)); }
     console.log(c.id, 'исходно', raw.idx.length / 3, '→', list.filter((m) => m.name.startsWith(c.id)).map((m) => m.index.length / 3).join(', '));
   }

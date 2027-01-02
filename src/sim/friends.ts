@@ -29,6 +29,8 @@ export interface FriendState {
   pose: Float32Array;
   /** Пешком: x, y, z, курс, шаг, скорость, падение, прыжок. В воздухе: x, y, z, кватернион, обороты. С парашютом: x, y, z, курс, купол, нырок, крен, качание. */
   body: Float32Array;
+  /** Битость машины: четыре цифры от 0 до 9, перед, зад, левый и правый борт. */
+  hurt?: number;
   /** Сказанная фраза: какая по счёту и номер в CONFIG.online.phrases. */
   said: number; phrase: number;
   /** Лучший круг на Медеу, с. 0 — нет. */
@@ -71,7 +73,7 @@ export function parseState(raw: unknown): FriendState | null {
   const car = typeof r.c === 'string' && Object.hasOwn(CONFIG.cars, r.c) ? (r.c as CarId) : typeof r.c === 'number' && KIND_SPECS[r.c] ? r.c : null;
   if (car === null) return null;
   return {
-    t: r.t, j: num(r.j, 0, 1e14, 1e14), name: cleanName(r.n), woman: r.h === 1, wear: cleanWear(r.h === 1 ? 'woman' : 'man', r.e), mode, car, paint: Math.floor(num(r.p, 0, 0xffffff, 0x777777)), flags: Math.floor(num(r.f, 0, 63, 0)), pose, body,
+    t: r.t, j: num(r.j, 0, 1e14, 1e14), name: cleanName(r.n), woman: r.h === 1, wear: cleanWear(r.h === 1 ? 'woman' : 'man', r.e), mode, car, paint: Math.floor(num(r.p, 0, 0xffffff, 0x777777)), flags: Math.floor(num(r.f, 0, 63, 0)), hurt: Math.floor(num(r.y, 0, 9999, 0)), pose, body,
     said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), ride: mode === FOOT ? Math.floor(num(r.z, 0, 2, 0)) : 0, hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y), notes: parseNotes(r.a), mission: r.i === undefined ? null : parseMission(r.i, r.o), call: parseCall(r.g),
   };
 }
@@ -80,6 +82,7 @@ const short = (a: Float32Array, from: number): number[] => Array.from(a, (v, i) 
 export function packState(s: FriendState): Record<string, unknown> {
   const out: Record<string, unknown> = { v: VERSION, t: Math.round(s.t), j: s.j, n: s.name, h: s.woman ? 1 : 0, m: s.mode, c: s.car, p: s.paint, f: s.flags, k: short(s.pose, 3), s: s.said, q: s.phrase, l: Math.round(s.best * 100) / 100, w: Math.round(s.hours * 1000) / 1000, r: Math.round(s.rain * 100) / 100 };
   if (s.wear) out.e = s.wear;
+  if (s.hurt) out.y = s.hurt;
   if (s.host) { out.u = s.host; out.d = s.seat; }
   if (s.ride) out.z = s.ride;
   if (s.race) Object.assign(out, packRally(s.race));
@@ -98,6 +101,7 @@ export class Puppet {
   readonly pos: V3 = { x: 0, y: -500, z: 0 }; readonly prevPos: V3 = { x: 0, y: -500, z: 0 }; readonly vel: V3 = { x: 0, y: 0, z: 0 };
   readonly rot: Q4 = { x: 0, y: 0, z: 0, w: 1 }; readonly prevRot: Q4 = { x: 0, y: 0, z: 0, w: 1 };
   readonly wheels = [true, true, false, false].map((front) => ({ lx: 0, lz: 0, front, drop: 0.3, spin: 0, loose: false }));
+  readonly dents = new Float32Array(4);
   roll = 0; pitch = 0; steerAngle = 0; brake = 0; handbrake = false; reversing = false; grounded = true;
   get yaw(): number { const { x, y, z, w } = this.rot; return Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)); }
   get speed(): number { return Math.hypot(this.vel.x, this.vel.y, this.vel.z); }
@@ -109,6 +113,10 @@ export class Puppet {
     this.wheels.forEach((w, i) => { w.lx = i % 2 ? -spec.halfTrack : spec.halfTrack; w.lz = w.front ? spec.cgToFront : -spec.cgToRear; w.drop = 0.1 + spec.rideHeight - spec.wheelRadius; });
   }
 }
+
+/** Битость одним числом для отправки и обратно. */
+export const packDents = (d: ArrayLike<number>): number => { let n = 0; for (let i = 0; i < 4; i++) n = n * 10 + Math.round(d[i]! * 9); return n; };
+export const unpackDents = (n: number, out: Float32Array): void => { for (let i = 3; i >= 0; i--) { out[i] = (n % 10) / 9; n = Math.floor(n / 10); } };
 
 /** Один друг: последние положения по сети и плавное движение между ними. */
 export class Friend {

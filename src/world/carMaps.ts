@@ -80,7 +80,7 @@ export function carMap(c: CarShape): Uint8Array<ArrayBuffer> {
   rasterize(g.rear, -P, 0, wide, ne, h, R * 1.8, signed(0, u2, v2));
   const frontGaps = [line([[0, c.grille[0]![1] + 0.025], [0.5, c.grille[0]![1] + 0.025], [g.widthAt(belt - 0.15) - 0.1, belt - 0.13]])], rearGaps: ((x: number, y: number) => number)[] = [];
   if (!classic && c.head.length) { const y = Math.min(...ys(c.head)); frontGaps.push(line([[0.5, y - 0.03], [1.1, y - 0.045]], 0)); }
-  const tailLow = Math.min(...ys(c.tail)), trunk = c.sill + 0.17, tw = Math.min(...c.tail.map((p) => p[0])) + (classic ? -0.03 : sedan ? 0.1 : -0.02);
+  const tailLow = Math.min(...ys(c.tail)), trunk = c.sill + 0.17, tw = (Math.min(...c.tail.map((p) => p[0])) < 0.2 ? 0.52 : Math.min(...c.tail.map((p) => p[0]))) + (classic ? -0.03 : sedan ? 0.1 : -0.02);
   rearGaps.push(line(sedan ? [[tw, r0[1] - 0.1], [tw, tailLow - 0.03], [tw - 0.12, trunk + 0.03], [0, trunk]] : [[g.widthAt(r1[1]) - 0.06, r1[1] + 0.03], [g.widthAt(r0[1]) - 0.05, r0[1]], [tw + 0.1, tailLow - 0.02], [tw, trunk + 0.03], [0, trunk]]));
   if (!classic) rearGaps.push(line([[tw + 0.02, tailLow - 0.045], [1.1, tailLow - 0.04]], 0));
   rasterize(many(frontGaps), -P, 0, wide, ne, h, R, plain(1, 0, v2));

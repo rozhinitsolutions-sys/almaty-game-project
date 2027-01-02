@@ -1,7 +1,7 @@
 import { clamp, makeRandom } from '../world/math';
 
 /** Характер мотора: цилиндры, неровность вспышек, длина выпуска в метрах, сколько хрипа и впуска. */
-export interface EngineVoice { cylinders: number; uneven: number; pipe: number; rasp: number; intake: number; /** Яркость выхлопа, 0..1. */ open: number }
+export interface EngineVoice { cylinders: number; uneven: number; pipe: number; rasp: number; intake: number; /** Яркость выхлопа, 0..1. */ open: number; /** Электромотор: вместо вспышек гул обмоток и свист инвертора. */ electric?: number }
 type Buf = Float32Array<ArrayBuffer>;
 
 /** Приводит звук к заданной громкости без постоянной составляющей. */
@@ -20,6 +20,7 @@ function level(buf: Buf, to: number): Buf {
  * поэтому стык не слышен. Функция чистая, проверяется без браузера.
  */
 export function renderEngine(voice: EngineVoice, rpm: number, load: number, rate: number): Buf {
+  if (voice.electric) return renderHum(voice, rpm, load, rate);
   const cycle = 120 / rpm, cycles = Math.max(4, Math.round(1.1 / cycle)), n = Math.round(cycles * cycle * rate), C = voice.cylinders, shots = cycles * C;
   const rnd = makeRandom(Math.round(rpm) * 7 + C + (load > 0.5 ? 1 : 0)), push = new Float32Array(n), noise = new Float32Array(n), out = new Float32Array(n);
   // Толчки: быстрый подъём, спад и короткое разрежение, сила у каждого цилиндра своя.
@@ -55,6 +56,21 @@ export function renderEngine(voice: EngineVoice, rpm: number, load: number, rate
   }
   return level(out, 0.8);
 }
+
+/** Петля электромотора: кратные частоты вала, шестерни редуктора и тихий шум. Все тона укладываются в петлю целое число раз. */
+function renderHum(voice: EngineVoice, rpm: number, load: number, rate: number): Buf {
+  const n = Math.round(rate * 1.2), out = new Float32Array(n), rnd = makeRandom(Math.round(rpm) + 31), turn = Math.max(1, Math.round((rpm / 60) * 1.2));
+  // Вал крутится до 260 раз в секунду: слышны полюса мотора, зубья и слабая несущая выше.
+  const tones = [[1, 0.3], [2, 0.22], [4, 0.26 + load * 0.2], [6, 0.12], [voice.pipe > 1.2 ? 9 : 11, 0.1 + load * 0.16], [voice.pipe > 1.2 ? 14 : 17, 0.05 + load * 0.07]] as const;
+  let low = 0, air = 0;
+  for (const [k, a] of tones) { const f = turn * k; if (f / 1.2 > rate * 0.3) continue; const w = (Math.PI * 2 * f) / n, p = rnd() * 6.28, slow = Math.PI * 2 / n; for (let i = 0; i < n; i++) out[i]! += Math.sin(w * i + p + 0.35 * Math.sin(slow * i * 3)) * a; }
+  // Шум дороги в редукторе: начало и конец петли сшиты.
+  const hiss = new Float32Array(n); for (let i = 0; i < n * 2; i++) { const v = makeNoise(rnd); low += (v - low) * 0.2; air += (low - air) * 0.03; if (i >= n) hiss[i - n] = low - air; }
+  const seam = Math.round(rate * 0.05); for (let i = 0; i < seam; i++) { const k = i / seam; hiss[i] = hiss[i]! * k + hiss[n - seam + i]! * (1 - k); }
+  for (let i = 0; i < n - seam; i++) out[i]! += hiss[i]! * 0.22; for (let i = n - seam; i < n; i++) out[i]! += hiss[i]! * 0.22;
+  return level(out, 0.36 + load * 0.16);
+}
+const makeNoise = (rnd: () => number): number => rnd() * 2 - 1;
 
 /** Обороты петель — доли красной черты: у каждого мотора свои. */
 export const ENGINE_STEPS = [0.14, 0.26, 0.42, 0.66, 0.95] as const;

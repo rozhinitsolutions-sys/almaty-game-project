@@ -3,7 +3,7 @@ import { ChatBox } from './chatBox';
 import { CONFIG, type CarId } from '../config';
 import type { View } from '../render/view';
 import { tagUp } from '../render/friendsView';
-import { BACK, BRAKE, CAR, DARK, FALL, FOOT, type Friend, type FriendState, HAND, HELI, HIGH, HORN, packState, PLANE } from '../sim/friends';
+import { BACK, BRAKE, CAR, DARK, FALL, FOOT, type Friend, type FriendState, HAND, HELI, HIGH, HORN, packState, packDents, PLANE } from '../sim/friends';
 import type { Simulation } from '../sim/simulation';
 import type { Settings } from './settings';
 import { type Records, trackName } from './records';
@@ -134,7 +134,7 @@ export class Online {
   private tell(now: number): void {
     const { sim, mine: s, view, settings } = this, { car, walker, theft, career, craft, chute } = sim, { pose, body } = s;
     s.name = settings.name; s.woman = settings.hero === 'woman'; s.wear = settings.wear[settings.hero];
-    s.car = theft?.hot ? theft.hot.kind : ((career?.current ?? 'cab') as CarId); s.paint = view.paint;
+    s.car = theft?.hot ? theft.hot.kind : ((career?.current ?? 'cab') as CarId); s.paint = view.paint; s.hurt = packDents(car.dents);
     pose[0] = car.pos.x; pose[1] = car.pos.y; pose[2] = car.pos.z; pose[3] = car.rot.x; pose[4] = car.rot.y; pose[5] = car.rot.z; pose[6] = car.rot.w; pose[7] = car.vel.x; pose[8] = car.vel.y; pose[9] = car.vel.z; pose[10] = car.steerAngle; pose[11] = 0;
     s.flags = (sim.inCar && car.brake > 0.05 ? BRAKE : 0) | (car.handbrake ? HAND : 0) | (car.reversing ? BACK : 0) | (sim.beam === 1 ? HIGH : sim.beam === 2 ? DARK : 0) | (sim.horn ? HORN : 0);
     s.mode = sim.mode === 'car' ? CAR : sim.mode === 'plane' ? PLANE : sim.mode === 'heli' ? HELI : sim.mode === 'fall' ? FALL : FOOT;

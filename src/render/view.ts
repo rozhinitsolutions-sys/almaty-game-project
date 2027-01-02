@@ -236,7 +236,7 @@ export class View {
   private fill(dt: number): void {
     const { panel: p, sim } = this, { car } = sim, k = 1 - Math.exp(-14 * dt), v = Math.abs(car.vx);
     p.kmh += (v * 3.6 - p.kmh) * k; p.rpm += (car.drivetrain.rpm - p.rpm) * k; p.red = car.spec.engine.redlineRpm; p.km += (v * dt) / 1000;
-    p.gear = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : String(car.drivetrain.gear + 1);
+    p.gear = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : car.spec.engine.electric ? 'D' : String(car.drivetrain.gear + 1);
     p.steer = this.helm.turn; p.hand = car.handbrake; p.hours = sim.clock.hours; p.beam = sim.beam === 1 ? 2 : sim.beam === 2 ? 0 : U.night.value > 0.25 ? 1 : 0;
   }
   private hosted: CarView | null = null;
@@ -408,11 +408,14 @@ export class View {
     this.step();
   }
   private soot = 0;
+  private fume = 0;
   private dust = 0;
   private gust = 0;
   /** Дым над разбитым самолётом и дымок из-под колёс в миг касания полосы. */
   private fumes(dt: number): void {
-    const { plane, heli } = this.sim;
+    const { plane, heli, car } = this.sim, [from, black] = CONFIG.damage.smoke, torn = car.dents[0]!;
+    // Разбитый мотор дымит из-под капота, сильнее всего на стоянке.
+    if (torn > from! && !this.sim.craft && (this.fume += dt * (3 + (torn - from!) * 16)) > 1) { this.fume = 0; const a = car.spec.halfSize.z * 0.62; this.smoke.puff(car.pos.x + car.fwd.x * a, car.pos.y + 0.3, car.pos.z + car.fwd.z * a, car.vel.x * 0.4, car.vel.z * 0.4, torn > black!); }
     if (!plane || !heli) return;
     if (heli.crashed && (this.soot += dt * 14) > 1) { this.soot = 0; this.smoke.puff(heli.pos.x, heli.pos.y + 0.8, heli.pos.z, 0.6, 0.4, true); }
     // Поток от винта гонит пыль кругом по земле.

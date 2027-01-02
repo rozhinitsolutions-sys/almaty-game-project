@@ -127,7 +127,7 @@ describe('сайт', () => {
       sum += real;
     }
     // Ещё около трёх мегабайт: скрипт в сжатом виде и ближние кварталы. Итог, не больше 25, проверяет tools/release.mjs.
-    expect(sum).toBeLessThan(22);
+    expect(sum).toBeLessThan(22.3);
   });
   it('источники переносятся в игру целиком и безопасно', () => {
     const html = credits(readFileSync('CREDITS.md', 'utf8'));

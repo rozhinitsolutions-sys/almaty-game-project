@@ -8,7 +8,7 @@ import type { F, V2, V3 } from './light';
 /** Рисунок колеса: городское литьё, спаренные спицы, внедорожное, штампованное с колпаком. */
 export type Rim = 'city' | 'alloy' | 'tough' | 'steel';
 export const RIMS = ['city', 'alloy', 'tough'] as const;
-export const rimOf = (id: string): Rim => id === 'classic' ? 'steel' : id === 'offroad' || id === 'suv' ? 'tough' : id === 'sedan' || id === 'coupe' || id === 'crossover' ? 'alloy' : 'city';
+export const rimOf = (id: string): Rim => id === 'classic' ? 'steel' : id === 'offroad' || id === 'suv' ? 'tough' : id === 'sedan' || id === 'falcon' || id === 'volt' || id === 'breeze' || id === 'coupe' || id === 'crossover' ? 'alloy' : 'city';
 /** Радиус посадки диска в долях радиуса колеса: остальное занимает резина. */
 const SEAT: Record<Rim, number> = { city: 0.67, alloy: 0.72, tough: 0.6, steel: 0.62 };
 /** Метки вместо цвета: резину, грубую резину и дальний диск рисует материал. */

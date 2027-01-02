@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BONES, PART, type PeopleMeta } from '../src/world/bones';
 import { nichesOf } from '../src/world/carMaps';
-import { CAR_SHAPES, lampZ } from '../src/world/carShapes';
+import { CAR_SHAPES, lampZ, isOwn } from '../src/world/carShapes';
 import { packModels, unpackModels } from '../src/world/models';
 import { polygonDistance } from '../src/world/sdf';
 
@@ -43,7 +43,7 @@ describe('модели', () => {
   it('машины: у каждой три детализации и стёкла, размеры настоящие', () => {
     const { meshes } = load('cars.bin');
     for (const c of CAR_SHAPES) {
-      for (const k of ['0', '1', '2', 'g']) expect(meshes.has(c.id + k), c.id + k).toBe(true);
+      for (const k of isOwn(c.id) ? ['0', 'g', 'd'] : ['0', '1', '2', 'g']) expect(meshes.has(c.id + k), c.id + k).toBe(true);
       const p = meshes.get(`${c.id}0`)!.position; let w = 0, l = 0;
       for (let i = 0; i < p.length; i += 3) { w = Math.max(w, Math.abs(p[i]!)); l = Math.max(l, Math.abs(p[i + 2]!)); }
       expect(w * 2).toBeGreaterThan(1.5); expect(w * 2).toBeLessThan(2.5); expect(l * 2).toBeGreaterThan(3.4); expect(l * 2).toBeLessThan(6.5);
@@ -53,8 +53,8 @@ describe('модели', () => {
   it('кузова: панели вылеплены, детали не торчат из кузова, треугольников в меру', () => {
     const { meshes } = load('cars.bin'), tris = (n: string) => meshes.get(n)!.index.length / 3;
     for (const c of CAR_SHAPES) {
-      const own = ['coupe', 'classic', 'offroad', 'cab'].includes(c.id);
-      expect(tris(`${c.id}0`), c.id).toBeLessThan(own ? 26000 : 12500); expect(tris(`${c.id}1`), c.id).toBeLessThan(3600); expect(tris(`${c.id}2`), c.id).toBeLessThan(1100);
+      const own = isOwn(c.id);
+      expect(tris(`${c.id}0`), c.id).toBeLessThan(own ? 26000 : 12500); if (!own) { expect(tris(`${c.id}1`), c.id).toBeLessThan(3600); expect(tris(`${c.id}2`), c.id).toBeLessThan(1100); }
       // Номера и выхлоп не висят в воздухе: за крайние точки силуэта выступают на несколько сантиметров.
       const zs = c.side.map((q) => q[0]), p = meshes.get(`${c.id}0`)!.position; let lo = 9, hi = -9;
       const out = c.id === 'classic' ? 0.12 : 0.09; // у классики выносные хромированные бамперы

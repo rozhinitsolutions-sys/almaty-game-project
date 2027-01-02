@@ -6,7 +6,7 @@ import type { QuestSave } from '../sim/quests';
 import type { Simulation } from '../sim/simulation';
 
 /** Что помнит игра между запусками. */
-export interface Save { money: number; xp: number; x: number; z: number; yaw: number; hours: number; cars: CarId[]; car: CarId; paints: number[]; licence: boolean; fine: number; tune: number[] }
+export interface Save { money: number; xp: number; x: number; z: number; yaw: number; hours: number; cars: CarId[]; car: CarId; paints: number[]; licence: boolean; fine: number; tune: number[]; /** Битость машин: по четыре числа. */ hurt?: number[] }
 const KEY = 'almaty.save.v1';
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : null);
 
@@ -22,7 +22,7 @@ export function parseSave(raw: string | null): Save | null {
     // Белый седан появился позже: кто его ещё не видел, один раз пересаживается на него.
     const known = Array.isArray(o.cars) && (o.cars as unknown[]).includes('cab'), cars = Array.isArray(o.cars) ? CAR_IDS.filter((id) => (o.cars as unknown[]).includes(id)) : [], car = known ? cars.find((id) => id === o.car) ?? 'oldSedan' : 'cab';
     const paints = Array.isArray(o.paints) ? o.paints.slice(0, CAR_IDS.length).map((v, i) => num(v, 0, CONFIG.shop.paints.length - 1) ?? CONFIG.shop.stock[CAR_IDS[i]!]).map(Math.round) : [];
-    return { money: Math.round(money), xp: Math.round(num(o.xp, 0, 1e7) ?? 0), x, z, yaw, hours, cars, car, paints, licence: o.licence === true, tune: (Array.isArray(o.tune) ? o.tune : []).slice(0, CAR_IDS.length * PARTS.length).map((v) => Math.round(num(v, 0, 3) ?? 0)), fine: num(o.fine, 0, CONFIG.police.most) ?? 0 };
+    return { money: Math.round(money), xp: Math.round(num(o.xp, 0, 1e7) ?? 0), x, z, yaw, hours, cars, car, paints, licence: o.licence === true, hurt: (Array.isArray(o.hurt) ? o.hurt : []).slice(0, CAR_IDS.length * 4).map((v) => num(v, 0, 1) ?? 0), tune: (Array.isArray(o.tune) ? o.tune : []).slice(0, CAR_IDS.length * PARTS.length).map((v) => Math.round(num(v, 0, 3) ?? 0)), fine: num(o.fine, 0, CONFIG.police.most) ?? 0 };
   } catch { return null; }
 }
 export function loadSave(): Save | null { try { return parseSave(localStorage.getItem(KEY)); } catch { return null; } }
@@ -33,14 +33,14 @@ export function snapshot(sim: Simulation): Save | null {
   const { wallet, driver, car, clock, career, police } = sim;
   if (!career) return null;
   const r = (v: number, k: number) => Math.round(v * k) / k;
-  return { money: wallet.money, xp: driver.xp, x: r(car.pos.x, 10), z: r(car.pos.z, 10), yaw: r(car.yaw, 100), hours: r(clock.hours, 100), tune: CAR_IDS.flatMap((id) => PARTS.map((p) => career.tune[id][p])), cars: [...CAR_IDS], car: career.current, paints: CAR_IDS.map((id) => career.paint[id]), licence: career.licence, fine: Math.round(police?.fine ?? 0) };
+  return { money: wallet.money, xp: driver.xp, x: r(car.pos.x, 10), z: r(car.pos.z, 10), yaw: r(car.yaw, 100), hours: r(clock.hours, 100), tune: CAR_IDS.flatMap((id) => PARTS.map((p) => career.tune[id][p])), hurt: CAR_IDS.flatMap((id) => Array.from(career.dents[id], (v) => r(v, 100))), cars: [...CAR_IDS], car: career.current, paints: CAR_IDS.map((id) => career.paint[id]), licence: career.licence, fine: Math.round(police?.fine ?? 0) };
 }
 /** Возвращает кошелёк и время. Место машины город узнаёт раньше, при загрузке. */
 export function restore(sim: Simulation, s: Save): void {
   if (!sim.career) return;
   sim.wallet.money = s.money; sim.driver.recall(s.xp);
   sim.clock.hours = s.hours;
-  sim.career.recall(s.car, s.paints, s.licence, s.tune);
+  sim.career.recall(s.car, s.paints, s.licence, s.tune, s.hurt);
   if (sim.police) sim.police.fine = s.fine;
 }
 

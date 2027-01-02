@@ -75,6 +75,15 @@ export class Car {
   hit = 0;
   airTime = 0;
 
+  /** Насколько битые перед, зад, левый и правый борт, 0..1. У каждой машины гаража свой список. */
+  dents: Float32Array = new Float32Array(4);
+  /** Бьётся ли: у патруля и соперников кузов вечный. */
+  frail = false;
+  /** Какая доля силы мотора осталась. */
+  get health(): number { const D = CONFIG.damage; return 1 - D.weak[1]! * smoothstep(D.weak[0]!, 1, this.dents[0]!); }
+  /** Общая битость, 0..1. */
+  get wear(): number { const d = this.dents; return Math.min(1, d[0]! * 0.45 + d[1]! * 0.25 + (d[2]! + d[3]!) * 0.2); }
+
   /** 0..1, занос под газом. */
   powerSlide = 0;
 
@@ -194,6 +203,7 @@ export class Car {
 
     const sliding = Math.abs(this.driftAngle) > 0.28;
     pIn.drive = this.drivetrain.update(this.vx, this.throttle, this.reversing, this.wheelspin, sliding, this.powerSlide, this.handbrake, dt);
+    if (this.frail) pIn.drive *= this.health;
     pIn.drive += this.push * spec.mass;
     // Газ в пол на низкой передаче удерживает уже начатый занос.
     const strain = Math.abs(pIn.drive) / (spec.mass * CONFIG.sim.gravity * 0.5);
@@ -269,10 +279,19 @@ export class Car {
     const hit = Math.hypot(this.vel.x - this.expected.x, this.vel.z - this.expected.z);
     this.hit = hit > 0.6 ? hit : 0;
     if (hit > 0.6) this.impact = Math.max(this.impact, hit);
+    if (this.frail && hit > CONFIG.damage.from) this.dent(hit);
     // Столкнулись внахлёст: движок расталкивает кузова рывком вверх, а настоящие машины остаются на земле.
     const up = Math.max(this.expected.y, 0) + CONFIG.driving.hop;
     if (hit > 0.6 && this.vel.y > up) { this.vel.y = up; this.body.setLinvel(this.vel, true); }
     this.read();
+  }
+
+  /** Удар мнёт ту сторону, с которой пришёл: кузов отбросило назад — досталось носу. */
+  private dent(hit: number): void {
+    const D = CONFIG.damage, { dents: d, fwd, left, vel, expected: e } = this, k = Math.min(D.most, (hit - D.from) * D.gain);
+    const a = ((vel.x - e.x) * fwd.x + (vel.z - e.z) * fwd.z) / hit, b = ((vel.x - e.x) * left.x + (vel.z - e.z) * left.z) / hit;
+    const add = (i: number, v: number): void => { if (v > 0.25) d[i] = Math.min(1, d[i]! + v * k); };
+    add(0, -a); add(1, a); add(2, -b); add(3, b);
   }
 
   private read(): void {
@@ -335,6 +354,7 @@ export class Car {
       const beyond = Math.sign(beta) * Math.max(0, Math.abs(beta) - 0.06);
       angle += beyond * steer.driftAssist * clamp((this.vx - 4) / 4, 0, 1);
     }
+    if (this.frail) angle += (this.dents[2]! - this.dents[3]!) * CONFIG.damage.pull * clamp(this.vx / 9, 0, 1);
     this.steerAngle = clamp(angle, -steer.maxAngle, steer.maxAngle);
   }
 

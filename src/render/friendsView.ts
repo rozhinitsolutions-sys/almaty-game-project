@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { CONFIG } from '../config';
-import { DARK, FALL, FOOT, type Friend, HELI, HIGH, PLANE, CAR, type Friends } from '../sim/friends';
+import { DARK, FALL, FOOT, type Friend, HELI, HIGH, PLANE, CAR, type Friends, unpackDents } from '../sim/friends';
 import { wrapAngle } from '../world/math';
 import type { PackedMesh } from '../world/models';
 import { CarView } from './carView';
@@ -73,7 +73,7 @@ export class FriendsView {
       if (b.car) {
         b.car.group.visible = seen;
         if (seen) {
-          b.car.color(s.paint);
+          b.car.color(s.paint); unpackDents(s.hurt ?? 0, car.dents);
           b.car.update(alpha, dt, !inside || s.flags & DARK ? 0 : s.flags & HIGH ? 2 : night > 0.25 ? 1 : 0, !inside, glows, light);
           b.car.door(!inside, dt);
         }

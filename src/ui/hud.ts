@@ -160,7 +160,7 @@ export class Hud {
   update(car: Car): void {
     const v = Math.round(Math.abs(car.speed) * 3.6);
     if (v !== this.shownSpeed) this.speed.textContent = String((this.shownSpeed = v));
-    const g = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : String(car.drivetrain.gear + 1);
+    const g = car.reversing ? 'R' : car.speed < 0.5 && car.throttle < 0.05 ? 'N' : car.spec.engine.electric ? 'D' : String(car.drivetrain.gear + 1);
     if (g !== this.shownGear) this.gear.textContent = this.shownGear = g;
     const r = Math.round((car.drivetrain.rpm / car.spec.engine.redlineRpm) * 100);
     if (r !== this.shownRpm) {

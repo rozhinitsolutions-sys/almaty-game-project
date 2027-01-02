@@ -175,6 +175,8 @@ export class Rally {
   arrive(): void {
     this.moving = false;
     if (this.phase !== 'ask') return;
+    // На старт все выходят на целых машинах.
+    this.car.dents.fill(0);
     this.phase = 'grid'; this.wire!.phase = GRID;
     this.route.follow(this.car.pos.x, this.car.pos.z, this.car.yaw);
   }

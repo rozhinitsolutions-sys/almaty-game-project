@@ -19,7 +19,7 @@ export interface CarSpec {
   /** Вездеход: насколько рыхлая земля и арык не мешают, 0..1. */
   offroad: number;
   /** Силуэт из src/world/carShapes.ts, место пассажира, проблесковые огни (высота, вперёд), камера на капоте от середины кузова и высота голоса мотора. */
-  look: { shape: string; seat: readonly [number, number, number]; sign: readonly [number, number]; hood: readonly [number, number]; /** Голос мотора: цилиндры, неровность вспышек, длина выпуска в метрах, хрип, впуск и яркость, 0..1. */ voice: { cylinders: number; uneven: number; pipe: number; rasp: number; intake: number; open: number } };
+  look: { shape: string; seat: readonly [number, number, number]; sign: readonly [number, number]; hood: readonly [number, number]; /** Голос мотора: цилиндры, неровность вспышек, длина выпуска в метрах, хрип, впуск и яркость, 0..1. */ voice: { cylinders: number; uneven: number; pipe: number; rasp: number; intake: number; electric?: number; open: number } };
   engine: {
     peakTorque: number;
     idleRpm: number;
@@ -32,6 +32,8 @@ export interface CarSpec {
     efficiency: number;
     shiftTime: number;
     coastBrake: number;
+    /** Электромотор: до стольких оборотов тянет в полную силу, дальше держит мощность. Одна передача. */
+    electric?: number;
   };
   /** Доля тяги на передней оси: 0 задний привод, 1 передний. */
   driveFront: number;
@@ -171,6 +173,37 @@ const sport: CarSpec = {
   suspension: { travel: 0.2, frequency: 2.1, damping: 0.5 },
   body: { rollPerG: 0.045, pitchPerG: 0.035, frequency: 2.3, damping: 0.5 },
 };
+/** Электрический лифтбек: тяжёлая батарея внизу, задний привод, тяга сразу и без передач. */
+const volt: CarSpec = {
+  ...cab, name: 'Найзагай E', mass: 1760, yawInertia: 2750, cgToFront: 1.44, cgToRear: 1.43, cgHeight: 0.43, halfTrack: 0.79, wheelRadius: 0.335, rideHeight: 0.645,
+  halfSize: { x: 0.91, y: 0.37, z: 2.28 }, roof: 1.43,
+  look: { shape: 'volt', seat: [-0.39, 0.52, -0.92], sign: [1.43, -0.4], hood: [0.48, 0.6], voice: { cylinders: 4, uneven: 0, pipe: 1, rasp: 0.5, intake: 0.5, open: 0.5, electric: 1 } },
+  engine: { peakTorque: 385, idleRpm: 200, redlineRpm: 16000, upshiftRpm: 99999, downshiftRpm: 0, gears: [1], reverseGear: 1, finalDrive: 9, efficiency: 0.94, shiftTime: 0, coastBrake: 2100, electric: 5200 },
+  driveFront: 0, brakeForce: 20500, brakeFrontShare: 0.6,
+  tire: { ...oldSedan.tire, frontGrip: 1.22, rearGrip: 1.32, frontStiffness: 10.5, rearStiffness: 12.5 },
+  steer: { ...oldSedan.steer, maxAngle: 0.6, rate: 3.5, returnRate: 5 }, powerSlide: { ...oldSedan.powerSlide, rearLoss: 0.14 },
+  maxDriftAngle: 0.75, dragCoef: 0.37, rollingForce: 210,
+  suspension: { travel: 0.24, frequency: 1.8, damping: 0.5 }, body: { rollPerG: 0.055, pitchPerG: 0.05, frequency: 2, damping: 0.5 },
+};
+/** Электрический кроссовер: спокойнее и выше, передний привод, мягкая подвеска. */
+const breeze: CarSpec = {
+  ...volt, name: 'Самал EV', mass: 1690, yawInertia: 2600, cgToFront: 1.37, cgToRear: 1.35, cgHeight: 0.52, halfTrack: 0.8, wheelRadius: 0.35, rideHeight: 0.72,
+  halfSize: { x: 0.915, y: 0.42, z: 2.14 }, roof: 1.62, offroad: 0.25,
+  look: { shape: 'breeze', seat: [-0.39, 0.66, -0.78], sign: [1.62, -0.4], hood: [0.5, 0.6], voice: { ...volt.look.voice, pipe: 1.4 } },
+  engine: { ...volt.engine, peakTorque: 290, redlineRpm: 14000, finalDrive: 9.6, electric: 4700, coastBrake: 1900 },
+  driveFront: 1, brakeForce: 18500, brakeFrontShare: 0.66,
+  tire: { ...oldSedan.tire, frontGrip: 1.14, rearGrip: 1.2, frontStiffness: 9.5 }, powerSlide: { ...oldSedan.powerSlide, rearLoss: 0.05 }, maxDriftAngle: 0.7,
+  dragCoef: 0.5, rollingForce: 215, suspension: { travel: 0.3, frequency: 1.5, damping: 0.46 }, body: { rollPerG: 0.085, pitchPerG: 0.055, frequency: 1.6, damping: 0.44 },
+};
+/** Деловой седан: шесть цилиндров, восемь передач, тихий и ровный на трассе. */
+const falcon: CarSpec = {
+  ...cab, name: 'Сункар 3.5', mass: 1560, yawInertia: 2550, cgToFront: 1.4, cgToRear: 1.42, cgHeight: 0.52, halfTrack: 0.785, wheelRadius: 0.335, rideHeight: 0.66,
+  halfSize: { x: 0.9, y: 0.38, z: 2.33 }, roof: 1.445,
+  look: { shape: 'falcon', seat: [-0.39, 0.54, -0.94], sign: [1.445, -0.42], hood: [0.5, 0.6], voice: { cylinders: 6, uneven: 0.06, pipe: 2.9, rasp: 0.45, intake: 0.75, open: 0.24 } },
+  engine: { ...cab.engine, peakTorque: 356, idleRpm: 700, redlineRpm: 6600, upshiftRpm: 6000, downshiftRpm: 2000, gears: [4.6, 2.9, 1.95, 1.45, 1.2, 1, 0.8, 0.67], reverseGear: 3.9, finalDrive: 2.9, efficiency: 0.92, shiftTime: 0.16, coastBrake: 700 },
+  driveFront: 1, brakeForce: 17000, tire: { ...cab.tire, frontGrip: 1.17, rearGrip: 1.23, frontStiffness: 10 }, dragCoef: 0.42, rollingForce: 185,
+  suspension: { travel: 0.28, frequency: 1.55, damping: 0.48 }, body: { rollPerG: 0.075, pitchPerG: 0.055, frequency: 1.7, damping: 0.46 },
+};
 /** Патрульный вездеход: тот же «Аркар», но с мотором посильнее и цепкими шинами. */
 const patrol: CarSpec = {
   ...offroad, name: 'Патруль', mass: 1900, look: { ...offroad.look, voice: { cylinders: 6, uneven: 0.2, pipe: 3.3, rasp: 0.6, intake: 0.8, open: 0.3 } },
@@ -178,7 +211,7 @@ const patrol: CarSpec = {
   tire: { ...offroad.tire, frontGrip: 1.12, rearGrip: 1.22 }, steer: { ...offroad.steer, rate: 3.6, returnRate: 5 },
   powerSlide: { ...offroad.powerSlide, rearLoss: 0.04 },
 };
-export type CarId = 'oldSedan' | 'offroad' | 'sport' | 'cab';
+export type CarId = 'oldSedan' | 'offroad' | 'sport' | 'cab' | 'volt' | 'breeze' | 'falcon';
 
 export const CONFIG = {
   sim: {
@@ -196,6 +229,12 @@ export const CONFIG = {
     least: 2, back: 620, most: 60, bounce: 0.22, grip: 5, mass: 1500, toss: 0.55,
     kinds: { 0: [6.5, 3.2, 7.7], 1: [5, 1, 0.8], 2: [2.5, 0.25, 0.9], 3: [4, 0.9, 0.8], 6: [2.5, 0.5, 1], 7: [2.5, 0.4, 1.1], 8: [5, 1, 0.8], 10: [6, 2, 2.6], 100: [6.5, 2.8, 6], 101: [3, 0.5, 3.1] } as Record<number, readonly [number, number, number]>,
   },
+  /**
+   * Поломки машины игрока. from — удар слабее, м/с, не оставляет следа; gain — сколько битости за каждый м/с сверх него, most — не больше за один удар.
+   * weak — с какой битости переда мотор слабеет и сколько силы теряет совсем; pull — на сколько битый бок уводит руль, рад.
+   * smoke — с какой битости переда идёт дым и когда он чёрный. ask — с какой общей битости предлагают ремонт, price — ₸ за полностью разбитую, shop — доля этой цены в салоне.
+   */
+  damage: { from: 2.6, gain: 0.05, most: 0.8, weak: [0.6, 0.55], pull: 0.045, smoke: [0.55, 0.85], ask: 0.3, price: 9000, shop: 0.5 },
   /** Общее для всех машин. */
   driving: {
     /** Педали: доля хода в секунду при нажатии и отпускании. С клавиш газ и тормоз нарастают, как от ноги. */
@@ -215,7 +254,7 @@ export const CONFIG = {
     /** Удар не подбрасывает машину быстрее этого, м/с: тяжёлые кузова мнутся, а не отскакивают. */
     hop: 2.5,
   },
-  cars: { oldSedan, offroad, sport, cab },
+  cars: { oldSedan, offroad, sport, cab, volt, breeze, falcon },
   /** Сцепление, сопротивление и высота мелких неровностей, м. */
   surfaces: {
     asphalt: { grip: 1, drag: 0, rough: 0 },
@@ -597,7 +636,7 @@ export const CONFIG = {
   shop: {
     paint: 5000, licence: 30000,
     paints: [['Вишнёвая', 0x66140f], ['Белая', 0xd6d8d6], ['Серебро', 0x8f969c], ['Графит', 0x31363c], ['Чёрная', 0x0b0c0e], ['Синяя', 0x123a7a], ['Бирюза', 0x0d6f78], ['Лесная', 0x1d4a2e], ['Горчица', 0xc78a10], ['Апельсин', 0xc04611]],
-    stock: { oldSedan: 0, offroad: 7, sport: 9, cab: 1 },
+    stock: { oldSedan: 0, offroad: 7, sport: 9, cab: 1, volt: 1, breeze: 6, falcon: 4 },
   },
   /** Облёт города для тех, у кого есть лицензия: точки (название, x, z, в пределах скольких метров и не выше какой высоты над землёй) и плата, ₸. */
   tour: { pay: 15000, bonus: 5000, points: [['Кок-Тобе', 2653, 3093, 700, 900], ['Медеу', 9419, 11591, 900, 900], ['Центр города', 0, 1500, 900, 900]] },
@@ -824,7 +863,7 @@ export const CONFIG = {
   },
   load: {
     /** Размеры файлов до старта, МБ: сверяет tests/release.test.ts. */
-    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.69, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.40, 'tilt.webp': 0.05, 'twigs.webp': 0.16, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
+    files: { 'index.bin': 1.04, 'city.bin': 4.05, 'net.bin': 2.41, 'far.bin': 2.49, 'land.bin': 2.97, 'cars.bin': 1.97, 'people.bin': 2.38, 'surfaces.webp': 2.00, 'heights.webp': 1.49, 'leaves.webp': 0.40, 'tilt.webp': 0.05, 'twigs.webp': 0.16, 'people.webp': 0.76, 'people-mask.webp': 0.16 },
     /** Какую часть полосы занимает скачивание, остальное: подготовка города. */
     fetchShare: 0.7,
   },

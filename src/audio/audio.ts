@@ -93,7 +93,7 @@ export class GameAudio {
   private tuneEngine(ctx: AudioContext, voice: EngineVoice, red: number): void {
     if (voice !== this.voice || red !== this.red) { this.voice = voice; this.red = red; this.todo = this.loops.length; }
     if (!this.todo || (this.frame++ % 3)) return;
-    const l = this.loops[--this.todo]!, name = `${voice.cylinders}/${voice.pipe}/${red}/${this.todo}`; l.rpm = ENGINE_STEPS[l.index]! * red;
+    const l = this.loops[--this.todo]!, name = `${voice.electric ? 'e' : ''}${voice.cylinders}/${voice.pipe}/${red}/${this.todo}`; l.rpm = ENGINE_STEPS[l.index]! * red;
     let b = this.motors.get(name); if (!b) this.motors.set(name, (b = this.hold(ctx, renderEngine(voice, l.rpm, l.load ? 1 : 0, ctx.sampleRate))));
     const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(l.gain); src.start();
     l.src?.stop(); l.src = src;

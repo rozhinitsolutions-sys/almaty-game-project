@@ -4,11 +4,15 @@ import { POSE, type Parked } from '../sim/parked';
 import { RARE } from '../world/kindSpecs';
 import type { PackedMesh } from '../world/models';
 import { SHOW } from '../world/showcar';
-import { packedGeometry, paintOf, plateMap, PLATES, type PaintInputs } from './cars';
+import { hullOf, packedGeometry, paintOf, plateMap, PLATES, type PaintInputs } from './cars';
+import { CAR_SHAPES } from '../world/carShapes';
+import { crumple, scars } from './dents';
 import { gloss } from './gloss';
+import { bumped } from './wheels';
 import { Y } from './seasons';
 import { U, type F, type V2, type V3, type V4 } from './light';
 
+const HULL = hullOf(CAR_SHAPES.find((c) => c.id === 'coupe')!);
 const { ID } = SHOW, NEAR = 3, FAR = 6, CLOSE = 32, VIEW = 210;
 
 /** Материал спорткара: деталь узнаётся по номеру в вершине. */
@@ -19,23 +23,27 @@ function skin(noise: THREE.Texture, i: PaintInputs): THREE.Material {
   // Металлик: мелкие блёстки в краске видны вблизи, снизу кузов чуть пыльный.
   const grain = texture(noise, vec2(p.x.add(p.y), p.z).mul(9) as unknown as V2).r, dust = smoothstep(0.55, 0.1, p.y).mul(texture(noise, vec2(p.z, p.y.add(p.x)).div(1.4) as unknown as V2).r).mul(0.4);
   const cap: F = i.snow ? Y.snow.mul(i.snow).mul(smoothstep(0.62, 0.85, (normalWorld as unknown as V3).y)) : float(0) as F;
-  const coat = mix(i.paint.mul(grain.mul(0.24).add(0.88)), vec3(0.2, 0.17, 0.13), dust) as unknown as V3, row = floor(fract(i.seed.mul(57.3)).mul(PLATES.length)), plateC = texture(plateMap(), vec2(e.z, float(1).sub(row.add(e.w.oneMinus()).div(PLATES.length))) as unknown as V2).rgb;
+  const scar = i.hurt ? scars(noise, p, i.hurt, HULL) : null, tint = i.paint.mul(grain.mul(0.24).add(0.88)) as unknown as V3;
+  const coat = mix(scar ? mix(tint, mix(vec3(0.055, 0.05, 0.047), vec3(0.34, 0.33, 0.32), scar.shiny), scar.bare) as unknown as V3 : tint, vec3(0.2, 0.17, 0.13), dust) as unknown as V3, row = floor(fract(i.seed.mul(57.3)).mul(PLATES.length)), plateC = texture(plateMap(), vec2(e.z, float(1).sub(row.add(e.w.oneMinus()).div(PLATES.length))) as unknown as V2).rgb;
   const pick = (list: readonly (readonly [F, V3])[], other: V3): V3 => list.reduce<V3>((o, [k, v]) => mix(o, v, k) as unknown as V3, other);
   const albedo = pick([[paint, mix(coat.mul(0.6), vec3(0.8), cap) as unknown as V3], [trim, vec3(0.018)], [seat, mix(vec3(0.03), i.paint, 0.35) as unknown as V3], [tyre, vec3(0.022)], [plate, plateC.mul(0.85) as unknown as V3], [caliper, vec3(0.3, 0.012, 0.008)], [disc, vec3(0.08)], [metal, vec3(0.06)], [brake, vec3(0.16, 0.004, 0.003)], [signal, vec3(0.2, 0.07, 0.01)], [head, vec3(0.3)]], vec3(0.017));
   const f0 = pick([[paint, coat.mul(0.42).add(0.03) as unknown as V3], [trim, vec3(0.07)], [rim, vec3(0.62, 0.63, 0.65)], [mirror, vec3(0.8)], [disc, vec3(0.42)], [metal, vec3(0.3)], [caliper, vec3(0.1, 0.03, 0.03)]], vec3(0.035));
   const rough = [[paint, mix(float(0.36), float(0.95), cap)], [trim, float(0.34)], [rim, float(0.16)], [mirror, float(0.03)], [disc, float(0.38)], [metal, float(0.4)], [max(brake, max(signal, head)), float(0.12)], [caliper, float(0.3)], [plate, float(0.4)]].reduce<F>((o, [k, v]) => mix(o, v!, k!) as F, float(0.72) as F);
   const eye = max(dot(normalWorld as unknown as V3, normalize(cameraPosition.sub(positionWorld))), 0), beam = pow(eye, 2).mul(0.7).add(0.4), turn = mix(i.right, i.left, step(0, p.x));
   const glow = vec3(1, 0.94, 0.86).mul(head).mul(i.head.mul(11).mul(beam).add(U.night.oneMinus().mul(0.25))).add(vec3(1, 0.03, 0.012).mul(brake).mul(i.head.mul(0.8).add(i.brake.mul(6)).add(0.02))).add(vec3(1, 0.36, 0.03).mul(signal).mul(turn).mul(6)).add(vec3(1, 0.5, 0.12).mul(dash).mul(i.head).mul(0.12));
-  return gloss(noise, { albedo, f0, rough, coat: paint.mul(dust.oneMinus()).mul(cap.oneMinus()).add(max(head, max(brake, signal)).mul(0.6)).add(trim.mul(0.35)) as F, shade: e.y.mul(e.y).mul(0.85).add(0.15) as F, emissive: (i.within ? glow.add(albedo.add(vec3(0.02, 0.019, 0.018)).mul(max(seat, max(is(ID.lining), max(is(ID.black), dash)))).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(i.within).mul(smoothstep(0.25, 0.85, p.y)).mul(1.1)) : glow) as unknown as V3 });
+  const mat = gloss(noise, { albedo, f0, rough, coat: paint.mul(scar ? scar.bare.oneMinus() : float(1)).mul(dust.oneMinus()).mul(cap.oneMinus()).add(max(head, max(brake, signal)).mul(0.6)).add(trim.mul(0.35)) as F, shade: e.y.mul(e.y).mul(0.85).add(0.15) as F, emissive: (i.within ? glow.add(albedo.add(vec3(0.02, 0.019, 0.018)).mul(max(seat, max(is(ID.lining), max(is(ID.black), dash)))).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(i.within).mul(smoothstep(0.25, 0.85, p.y)).mul(1.1)) : glow) as unknown as V3 });
+  if (i.hurt) { mat.positionNode = crumple(i.hurt, HULL) as never; mat.normalNode = bumped(scar!.height.mul(paint) as F) as never; }
+  return mat;
 }
 
 /** Стекло без рисунка: тонировка и отражение улицы, в дождь мелкие капли. */
-function pane(noise: THREE.Texture): THREE.Material {
+function pane(noise: THREE.Texture, hurt: V4 | null = null): THREE.Material {
   const v = normalize(cameraPosition.sub(positionWorld)), graze = pow(float(1).sub(max(abs(dot(normalWorld as unknown as V3, v)), 0)), 5), tint = 0.34, mat = gloss(noise, { albedo: vec3(0.004, 0.006, 0.006), f0: vec3(0.05), rough: float(0.03), coat: float(0.7), shade: float(1) }, { transparent: true, depthWrite: false });
   const p = varying(positionGeometry), g = vec2(p.x.add(p.y.mul(0.4)), p.z.add(p.y)).div(0.026), cell = floor(g), h = fract(cell.x.mul(0.754877).add(cell.y.mul(0.569841)).add(fract(cell.x.mul(cell.y).mul(0.137)))), o = fract(g).sub(vec2(h.mul(0.4).add(0.3), fract(h.mul(57)).mul(0.4).add(0.3))), bead = smoothstep(1, 0.7, length(o).div(h.mul(0.2).add(0.1))).mul(step(fract(h.mul(733)), U.wet.mul(0.5)));
   const alpha = max(graze.mul(1 - tint).add(tint), bead.mul(0.55));
   mat.colorNode = THREE.TSL.vec4(vec3(0.004, 0.006, 0.006), alpha) as never;
   mat.emissiveNode = (mat.emissiveNode as unknown as V3).div(max(alpha, tint)).add(U.sky.mul(bead).mul(smoothstep(0.2, -0.3, o.y)).mul(0.25)) as never;
+  if (hurt) mat.positionNode = crumple(hurt, HULL) as never;
   return mat;
 }
 
@@ -59,7 +67,7 @@ const WIDE = 0.92;
 /** Всё, из чего складывается машина игрока. */
 export interface ShowParts { body: THREE.Mesh[]; doors: readonly [THREE.Group, THREE.Group]; wheel: THREE.BufferGeometry; tread: THREE.Material }
 export function showParts(models: Map<string, PackedMesh>, noise: THREE.Texture, inputs: PaintInputs): ShowParts {
-  const mat = skin(noise, inputs), glass = pane(noise), solid = (n: string) => { const m = new THREE.Mesh(packedGeometry(models.get(n)!), mat); m.castShadow = m.receiveShadow = true; return m; }, clear = (n: string) => { const m = new THREE.Mesh(packedGeometry(models.get(n)!), glass); m.renderOrder = 5; return m; };
+  const mat = skin(noise, inputs), glass = pane(noise, inputs.hurt ?? null), solid = (n: string) => { const m = new THREE.Mesh(packedGeometry(models.get(n)!), mat); m.castShadow = m.receiveShadow = true; return m; }, clear = (n: string) => { const m = new THREE.Mesh(packedGeometry(models.get(n)!), glass); m.renderOrder = 5; return m; };
   const door = (s: string) => { const g = new THREE.Group(); g.add(solid(`door${s}`), clear(`door${s}g`)); return g; };
   return { body: [solid('body'), clear('glass')], doors: [door('L'), door('R')], wheel: packedGeometry(models.get('wheel')!).scale(WIDE, 1, 1), tread: mat };
 }

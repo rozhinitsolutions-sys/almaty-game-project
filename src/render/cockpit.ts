@@ -322,7 +322,7 @@ class Board {
       for (let i = 0; i <= n * sub; i++) { const a = TURN(i / (n * sub)), big = i % sub === 0, s = Math.sin(a), c = -Math.cos(a), bad = i / (n * sub) >= hot; g.strokeStyle = bad ? '#ff4a36' : ink; g.lineWidth = big ? 5 : 2; g.beginPath(); g.moveTo(x + s * r, y + c * r); g.lineTo(x + s * (r - (big ? 22 : 12)), y + c * (r - (big ? 22 : 12))); g.stroke(); if (big) { g.fillStyle = bad ? '#ff4a36' : ink; g.font = '600 27px Arial, sans-serif'; g.fillText(text(i / sub), x + s * (r - 46), y + c * (r - 46)); } }
       g.fillStyle = '#8b98a3'; g.font = '600 18px Arial, sans-serif'; g.fillText(name, x, y + 66);
     };
-    const top = Math.ceil(red / 1000) + 1; dial(208, top, 5, String, 'об/мин ×1000', red / 1000 / top); dial(816, 12, 2, (i) => (i % 2 ? '' : String(i * 20)), 'км/ч', 2);
+    const top = Math.ceil(red / 1000) + 1; dial(208, top, top > 10 ? 2 : 5, (i) => (top > 10 && i % 2 ? '' : String(i)), 'об/мин ×1000', red / 1000 / top); dial(816, 12, 2, (i) => (i % 2 ? '' : String(i * 20)), 'км/ч', 2);
     this.faceFor = red;
   }
   update(p: Panel, dt: number): void {

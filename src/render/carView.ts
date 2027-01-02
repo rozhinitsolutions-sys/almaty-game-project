@@ -12,7 +12,7 @@ import type { Glows } from './glow';
 import { showParts } from './showcar';
 import { SHOW } from '../world/showcar';
 import { doorsOf } from '../world/carDoors';
-import type { F, V3 } from './light';
+import type { F, V3, V4 } from './light';
 import type { StreetLight } from './streetLight';
 
 /** Кузов одной из машин игрока со всем, что к нему прикреплено. */
@@ -37,7 +37,7 @@ function lightBar(flash: { left: F; right: F }): THREE.Group {
 
 /** Что нужно знать о машине, чтобы её нарисовать: своя или друга по сети. */
 type V3Like = { readonly x: number; readonly y: number; readonly z: number };
-export type Drawn = Pick<Car, 'spec' | 'yaw' | 'roll' | 'pitch' | 'steerAngle' | 'grounded' | 'brake' | 'handbrake' | 'reversing'> & { readonly pos: V3Like; readonly prevPos: V3Like; readonly rot: V3Like & { readonly w: number }; readonly prevRot: V3Like & { readonly w: number }; readonly wheels: readonly { readonly lx: number; readonly lz: number; readonly front: boolean; readonly drop: number; readonly spin: number }[] };
+export type Drawn = Pick<Car, 'spec' | 'yaw' | 'roll' | 'pitch' | 'steerAngle' | 'grounded' | 'brake' | 'handbrake' | 'reversing'> & { readonly dents: Float32Array } & { readonly pos: V3Like; readonly prevPos: V3Like; readonly rot: V3Like & { readonly w: number }; readonly prevRot: V3Like & { readonly w: number }; readonly wheels: readonly { readonly lx: number; readonly lz: number; readonly front: boolean; readonly drop: number; readonly spin: number }[] };
 
 /** Машина игрока: кузов качается на подвеске, колёса ходят отдельно. */
 export class CarView {
@@ -48,6 +48,9 @@ export class CarView {
   private readonly shell = new THREE.Group();
   private readonly wheels: { pivot: THREE.Group; mesh: THREE.Mesh; brake: THREE.Mesh }[] = [];
   private readonly lamps = { brake: uniform(0), left: uniform(0), right: uniform(0), head: uniform(0), reverse: uniform(0) };
+  /** Битость на экране догоняет настоящую за мгновение: кузов мнётся, а не щёлкает. */
+  private readonly hurt = uniform(new THREE.Vector4());
+  private readonly aim = new THREE.Vector4();
   /** Открытая дверь: одна на машину, пассажирская или водительская. */
   private readonly gate = { side: uniform(1), row: uniform(0), on: uniform(0) };
   private pulse = 9;
@@ -113,7 +116,7 @@ export class CarView {
   lend(models: Map<string, PackedMesh>): void { this.show = models; this.suits.delete('coupe'); if (this.car.spec.look.shape === 'coupe') this.worn = null; }
   outfit(id: string): THREE.Group { return this.dress(id).group; }
   private luxury(models: Map<string, PackedMesh>, plain: THREE.Mesh, shape: CarShape): Suit {
-    const parts = showParts(models, this.noise, { paint: this.paint as unknown as V3, seed: float(0.004) as unknown as F, ...this.lamps, within: this.within } as never), group = new THREE.Group();
+    const parts = showParts(models, this.noise, { paint: this.paint as unknown as V3, seed: float(0.004) as unknown as F, ...this.lamps, within: this.within, hurt: this.hurt } as never), group = new THREE.Group();
     // Руль у этой машины посередине.
     plain.position.set(SHOW.driver[0], SHOW.driver[1], SHOW.driver[2]);
     group.add(...parts.body, ...parts.doors, plain);
@@ -123,13 +126,13 @@ export class CarView {
     let suit = this.suits.get(id);
     if (!suit) {
       const shape = CAR_SHAPES.find((c) => c.id === id)!, { models, noise } = this, classic = shape.id === 'classic', zs = shape.side.map((p) => p[0]), part = (n: string) => packedGeometry(models.get(shape.id + n)!);
-      const gate = this.gate as unknown as DoorInputs, inputs = { paint: this.paint as unknown as V3, seed: float(this.patrol ? 0.0112 : 0.004) as unknown as F, ...this.lamps, patrol: this.patrol }, body = part('0'), panes = part('g'), leaf = new THREE.Group();
-      const mat = carMaterial(shape, noise, inputs, true, gate, false, this.within as unknown as F), group = new THREE.Group(), glass = new THREE.Mesh(panes, glassMaterial(shape, noise, gate)), driver = new THREE.Mesh(part('d'), mat);
+      const gate = this.gate as unknown as DoorInputs, inputs = { paint: this.paint as unknown as V3, seed: float(this.patrol ? 0.0112 : 0.004) as unknown as F, ...this.lamps, patrol: this.patrol, ...(this.patrol ? {} : { hurt: this.hurt as unknown as V4 }) }, hurt = this.patrol ? null : this.hurt as unknown as V4, body = part('0'), panes = part('g'), leaf = new THREE.Group();
+      const mat = carMaterial(shape, noise, inputs, true, gate, false, this.within as unknown as F), group = new THREE.Group(), glass = new THREE.Mesh(panes, glassMaterial(shape, noise, gate, false, undefined, hurt)), driver = new THREE.Mesh(part('d'), mat);
       if (id === 'coupe' && this.show) { driver.castShadow = driver.receiveShadow = true; suit = this.luxury(this.show, driver, shape); if (this.rich) this.furnish(suit); this.suits.set(id, suit); return suit; }
       glass.renderOrder = 5;
       for (const m of [new THREE.Mesh(body, mat), driver, glass]) { m.castShadow = m !== glass; m.receiveShadow = true; group.add(m); }
       if (!this.patrol) {
-        const skin = new THREE.Mesh(body, carMaterial(shape, noise, inputs, true, gate, true, this.within as unknown as F)), pane = new THREE.Mesh(panes, glassMaterial(shape, noise, gate, true));
+        const skin = new THREE.Mesh(body, carMaterial(shape, noise, inputs, true, gate, true, this.within as unknown as F)), pane = new THREE.Mesh(panes, glassMaterial(shape, noise, gate, true, undefined, hurt));
         skin.castShadow = skin.receiveShadow = true; pane.renderOrder = 5;
         leaf.add(skin, pane); leaf.visible = false; group.add(leaf);
       }
@@ -252,6 +255,7 @@ export class CarView {
     this.roll += (car.roll - this.roll) * k;
     this.pitch += (car.pitch - this.pitch) * k;
     this.shell.rotation.set(this.pitch, 0, this.roll);
+    const d = car.dents; this.hurt.value.lerp(this.aim.set(d[0]!, d[1]!, d[2]!, d[3]!), 1 - Math.exp(-22 * dt));
     for (let i = 0; i < 4; i++) {
       const w = car.wheels[i]!, v = this.wheels[i]!, y = 0.1 - w.drop;
       v.pivot.position.y += (y - v.pivot.position.y) * k;
@@ -266,12 +270,14 @@ export class CarView {
     lamps.left.value = lamps.right.value = this.hazard && (this.wink = (this.wink + dt) % 0.7) < 0.36 ? 1 : 0;
     lamps.reverse.value = car.reversing && !empty ? 1 : 0;
     const s = Math.sin(car.yaw), c = Math.cos(car.yaw);
-    if (lights > 0.3) {
+    // Разбитая фара не светит: левая гаснет раньше правой.
+    const shines = (v: number, side: number): boolean => v < (side > 0 ? 0.5 : 0.82);
+    if (lights > 0.3 && shines(d[0]!, -1)) {
       light?.beam(p.x, p.z, s, c, 2, 1.35);
       // Дальний свет достаёт втрое дальше.
       if (lights > 1) for (const far of [15, 28]) light?.beam(p.x, p.z, s, c, far, 1.15);
-      for (const side of [1, -1]) glows.add(p.x + s * head[2] + c * head[0] * side, p.y + head[1] - rideHeight, p.z + c * head[2] - s * head[0] * side, lights > 1 ? 1 : 0.6, 1, 0.93, 0.78, lights > 1 ? 0.8 : 0.5);
+      for (const side of [1, -1]) if (shines(d[0]!, side)) glows.add(p.x + s * head[2] + c * head[0] * side, p.y + head[1] - rideHeight, p.z + c * head[2] - s * head[0] * side, lights > 1 ? 1 : 0.6, 1, 0.93, 0.78, lights > 1 ? 0.8 : 0.5);
     }
-    if (braking || lights > 0.3) for (const side of [1, -1]) glows.add(p.x + s * tail[2] + c * tail[0] * side, p.y + tail[1] - rideHeight, p.z + c * tail[2] - s * tail[0] * side, 0.42, 1, 0.07, 0.03, braking ? 0.5 : 0.22);
+    if (braking || lights > 0.3) for (const side of [1, -1]) if (shines(d[1]!, side)) glows.add(p.x + s * tail[2] + c * tail[0] * side, p.y + tail[1] - rideHeight, p.z + c * tail[2] - s * tail[0] * side, 0.42, 1, 0.07, 0.03, braking ? 0.5 : 0.22);
   }
 }

@@ -7,6 +7,7 @@ import { CAR_SHAPES, PART, SEATS, type CarShape } from '../world/carShapes';
 import type { PackedMesh } from '../world/models';
 import { gloss } from './gloss';
 import { bumped } from './wheels';
+import { crumple, cracks, scars, type Hull } from './dents';
 import { U, type F, type V2, type V3, type V4 } from './light';
 
 export function packedGeometry(m: PackedMesh): THREE.BufferGeometry {
@@ -39,7 +40,8 @@ export function plateMap(): THREE.Texture {
   return plates;
 }
 
-export interface PaintInputs { /** Камера в салоне. */ within?: F; paint: V3; seed: F; brake: F; left: F; right: F; head: F; reverse?: F; /** Шапка снега зимой: 1 у стоящих, у едущих тоньше. */ snow?: F; /** Раскраска патруля поверх краски. */ patrol?: boolean }
+export interface PaintInputs { /** Камера в салоне. */ within?: F; paint: V3; seed: F; brake: F; left: F; right: F; head: F; reverse?: F; /** Шапка снега зимой: 1 у стоящих, у едущих тоньше. */ snow?: F; /** Раскраска патруля поверх краски. */ patrol?: boolean; /** Битость: перед, зад, левый и правый борт. */ hurt?: V4 }
+export const hullOf = (c: CarShape): Hull => { const zs = c.side.map((p) => p[0]); return { nose: Math.max(...zs), tail: Math.min(...zs), wide: Math.max(...c.plan.map((p) => p[1])) }; };
 let liveryMap: THREE.CanvasTexture | null = null;
 /** Белый кузов, синяя полоса по борту и надпись. Знаки свои, не настоящей полиции. */
 function livery(paint: V3, p: V3, n: V3): V3 {
@@ -135,7 +137,8 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const coatOf: V3 = i.patrol ? livery(i.paint, p, n) : i.paint, cap: F = i.snow ? Y.snow.mul(i.snow).mul(smoothstep(0.6, 0.8, n.y.add(dustN.sub(0.5).mul(0.5)).add(i.snow.sub(1).mul(0.12)))) : float(0), facing = max(dot(normalize(normalWorld as unknown as V3), normalize(cameraPosition.sub(positionWorld))), 0),
     // Металлик: в лоб светлее, к краю темнее, вблизи видны блёстки. Белая и пастельная краска без них.
     flakes = smoothstep(0.62, 0.3, dot(i.paint, vec3(0.33))).mul(i.patrol ? 0 : classic ? 0.25 : 1), grain = texture(noise, p.zy.add(p.xx.mul(0.7)).mul(9) as unknown as V2).r.sub(0.5).mul(smoothstep(0.006, 0.0015, px)), flop = mix(float(1), pow(facing, 1.4).mul(0.75).add(0.55).add(grain.mul(0.5)), flakes),
-    body: V3 = mix(mix(coatOf.mul(flop), vec3(0.27, 0.23, 0.17), dust), SNOW, cap), metal = flakes.mul(0.55).add(0.08).mul(cap.oneMinus());
+    scar = i.hurt ? scars(noise, p, i.hurt, hullOf(c)) : null,
+    body: V3 = mix(mix(scar ? mix(coatOf.mul(flop), mix(vec3(0.055, 0.05, 0.047), vec3(0.34, 0.33, 0.32), scar.shiny), scar.bare) as unknown as V3 : coatOf.mul(flop), vec3(0.27, 0.23, 0.17), dust), SNOW, cap), metal = flakes.mul(0.55).add(0.08).mul(cap.oneMinus());
 
   // Фонари: тёмный корпус, светящийся контур, отражатели, поворотник снаружи.
   const span = (l: readonly (readonly [number, number])[]) => { const xs = l.map((v) => v[0]), ys = l.map((v) => v[1]); return l.length ? { x0: Math.min(...xs), x1: Math.max(...xs), y: (Math.min(...ys) + Math.max(...ys)) / 2, h: Math.max(...ys) - Math.min(...ys) } : { x0: 9, x1: 9.1, y: 0, h: 0.1 }; };
@@ -148,15 +151,17 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
   const amberF = step(H.x1 - 0.06, ax).mul(step(p.y, H.y - H.h * 0.12)), isLeft = step(0, p.x), turn = mix(i.right, i.left, isLeft);
   const headC = mix(mix(mix(mix(vec3(0.012), vec3(0.16, 0.165, 0.175).mul(flutes).mul(smoothstep(H.y - H.h * 0.6, H.y + H.h * 0.5, p.y).mul(0.9).add(0.35)), cups), vec3(0.5), rings), mix(vec3(0.01, 0.014, 0.024), vec3(0.6, 0.68, 0.8), glint), eyes), vec3(0.62), outline.mul(step(p.y, H.y))) as unknown as V3, tailC = mix(mix(vec3(0.36, 0.008, 0.008), vec3(0.4, 0.11, 0.01), amberT), vec3(0.42), whiteT).mul(outline.mul(1.1).add(0.5)).mul(smoothstep(T.y - T.h * 0.55, T.y + T.h * 0.5, p.y).mul(0.7).add(0.65)).mul(band(p.y.sub(T.y - T.h * 0.12), 0.006).mul(0.75).oneMinus()).mul(ribs.mul(0.35).add(0.75)).mul(split.oneMinus());
   const eyeDot = max(dot(normalWorld as unknown as V3, normalize(cameraPosition.sub(positionWorld))), 0), beam = pow(eyeDot, 2);
-  const emissive: V3 = WHITE.mul(headL).mul(i.head).mul(eyes.mul(9).add(rings.mul(1.6)).add(outline.mul(1.1)).add(0.22)).mul(beam.mul(0.8).add(0.3))
-    .add(WHITE.mul(headL).mul(outline).mul(step(p.y, H.y)).mul(i.head.mul(0.5).add(0.05)).mul(U.night.oneMinus()))
-    .add(RED.mul(tailL).mul(max(amberT, whiteT).oneMinus()).mul(ribs.mul(0.4).add(0.7)).mul(i.head.mul(outline.mul(1.3).add(0.32)).add(i.brake.mul(outline.mul(3).add(3.6)))))
+  // От сильного удара фара гаснет: сначала одна, потом вторая.
+  const lit = (k: F): F => step(k, mix(float(0.82), float(0.5), isLeft)) as F, headOn = i.hurt ? i.head.mul(lit(i.hurt.x as unknown as F)) as F : i.head, tailOn = i.hurt ? lit(i.hurt.y as unknown as F) : float(1) as F;
+  const emissive: V3 = WHITE.mul(headL).mul(headOn).mul(eyes.mul(9).add(rings.mul(1.6)).add(outline.mul(1.1)).add(0.22)).mul(beam.mul(0.8).add(0.3))
+    .add(WHITE.mul(headL).mul(outline).mul(step(p.y, H.y)).mul(headOn.mul(0.5).add(0.05)).mul(U.night.oneMinus()))
+    .add(RED.mul(tailL).mul(max(amberT, whiteT).oneMinus()).mul(ribs.mul(0.4).add(0.7)).mul(tailOn).mul(i.head.mul(outline.mul(1.3).add(0.32)).add(i.brake.mul(outline.mul(3).add(3.6)))))
     .add(AMBER.mul(max(tailL.mul(amberT), headL.mul(amberF).add(is(PART.amber).mul(step(1.5, abs(p.z))))).mul(turn).mul(6)))
     .add(WHITE.mul(tailL).mul(whiteT).mul(i.reverse ?? float(0)).mul(3.2));
 
   // Круглая фара старого седана: рёбра на стекле, перевёрнутая улица в чаше.
   const lens = is(PART.lens), disc = e.zw.sub(0.5).mul(2) as unknown as V2, rr = length(disc), rib = sin(disc.x.mul(46)).mul(0.5).add(0.5), bowl = mix(vec3(0.62, 0.65, 0.66), vec3(0.2, 0.22, 0.23), smoothstep(0.25, 0.95, rr.add(disc.y.mul(0.35)))).mul(rib.mul(0.22).add(0.8)).mul(smoothstep(0.1, 0.24, rr).mul(0.7).add(0.3));
-  const glow = lens.mul(i.head).mul(smoothstep(1, 0, rr).mul(9).add(1.8)).mul(beam.mul(0.8).add(0.3));
+  const glow = lens.mul(headOn).mul(smoothstep(1, 0, rr).mul(9).add(1.8)).mul(beam.mul(0.8).add(0.3));
 
   // Салон.
   const seatC: V3 = classic ? vec3(0.085, 0.038, 0.022) : mix(vec3(0.03), vec3(0.16, 0.14, 0.115), step(0.62, fract(i.seed.mul(7.7)))), lining: V3 = mix(vec3(leaf ? 0.075 : 0.025), classic ? vec3(0.3, 0.27, 0.22) : vec3(0.2), smoothstep(c.windshield[0][1] - 0.02, c.windshield[0][1] + 0.12, p.y));
@@ -170,13 +175,14 @@ export function carMaterial(c: CarShape, noise: THREE.Texture, i: PaintInputs, c
     [painted, body.mul(metal.mul(0.55).oneMinus())], [plastic, mix(vec3(0.016), vec3(0.1, 0.09, 0.075), dust.mul(tipOf(c, p).mul(step(c.sill + 0.03, p.y)).oneMinus()))], [mesh, mix(vec3(0.003), vec3(0.075), comb.mul(slat.oneMinus()))], [gap, vec3(0.004)], [headL, headC.mul(0.42)], [tailL, tailC], [inner, within ? mix(lining, (classic ? vec3(0.4, 0.36, 0.29) : vec3(0.33, 0.32, 0.305)).mul(smoothstep(c.windshield[0][1] - 0.16, c.windshield[0][1] - 0.1, p.y).mul(0.85).add(0.15)), within) as unknown as V3 : lining],
     [is(PART.black), vec3(0.018)], [is(PART.seat), seatC.mul(seam)], [is(PART.trim), vec3(0.022)], [is(PART.skin), vec3(0.42, 0.25, 0.17)], [is(PART.cloth), coat3], [is(PART.hair), hairC], [lens, bowl.mul(0.35)], [is(PART.plate), plateC.mul(0.85)], [is(PART.amber), vec3(0.5, 0.14, 0.012)], [is(PART.tissue), vec3(0.75)], [is(PART.well), vec3(0.02, 0.018, 0.016)], ...(cut ? [] : [[pane, vec3(0.012, 0.014, 0.016)]] as const),
   ], vec3(0.02)).mul(max(is(PART.chrome), max(trimC, is(PART.mirror))).oneMinus());
-  const chrome = max(max(is(PART.chrome), trimC), is(PART.mirror)), glassy = max(max(lampAny, lens), cut ? float(0) : pane), shine = painted.mul(dust.mul(0.9).oneMinus()).mul(cap.oneMinus());
+  const chrome = max(max(is(PART.chrome), trimC), is(PART.mirror)), glassy = max(max(lampAny, lens), cut ? float(0) : pane), shine = painted.mul(dust.mul(0.9).oneMinus()).mul(scar ? scar.bare.oneMinus() : float(1)).mul(cap.oneMinus());
   const f0 = pick([[painted, body.mul(metal).mul(0.95).add(0.02)], [chrome, vec3(0.72, 0.73, 0.75)], [bright, vec3(0.62, 0.63, 0.65)], [glassy, vec3(0.05).add(headC.mul(headL).mul(0.35))], [lens, bowl.mul(0.55)]], vec3(0.03));
   const rough = pick1([[painted, mix(mix(float(0.5), float(0.31), flakes), float(0.95), cap)], [chrome, float(0.1)], [glassy, float(0.05)], [plastic, float(0.55)], [bright, float(0.16)], [is(PART.plate), float(0.4)]], float(0.75));
   const inside = max(inner, max(max(is(PART.seat), is(PART.trim)), max(is(PART.skin), max(is(PART.cloth), is(PART.hair))))), shade = mix(e.y, within ? mix(float(0.5), float(1.15), within) as unknown as F : float(0.5), inner).mul(mix(float(1), float(0.62), inside)).mul(gap.mul(0.85).oneMinus()).mul(smoothstep(0.02, 0.34, p.y).mul(0.45).add(0.55));
   const mat = gloss(noise, { albedo, f0, rough, coat: shine.add(glassy.mul(0.7)), shade, emissive: emissive.mul(inner.oneMinus()).add(within ? albedo.mul(vec3(1.12, 1, 0.86)).mul(U.sky.x.add(U.sky.y).add(U.sky.z).div(3)).mul(inner).mul(within).mul(0.75) as unknown as V3 : vec3(0)).add(WHITE.mul(glow)).add(plateC.mul(is(PART.plate)).mul(front.oneMinus()).mul(U.night).mul(0.16)), alpha: hole.oneMinus() }, { side: THREE.DoubleSide, alphaToCoverage: true });
   // Отбортовка арки: ровный выступ по кругу, в сетке кузова такой тонкой линии не удержать.
-  if (cut) mat.normalNode = bumped(smoothstep(0.036, 0.014, arch).mul(0.006).mul(sideOn).mul(shell).mul(smoothstep(0.005, 0.002, px)) as F) as never;
+  if (cut) { const lip = smoothstep(0.036, 0.014, arch).mul(0.006).mul(sideOn).mul(shell).mul(smoothstep(0.005, 0.002, px)); mat.normalNode = bumped((scar ? lip.add(scar.height.mul(painted)) : lip) as F) as never; }
+  if (i.hurt) mat.positionNode = crumple(i.hurt, hullOf(c)) as never;
   // Дверь рисует та же сетка: кузов пропускает её место, створка оставляет только его.
   const gone = door ? (leaf ? doorMask(c, door, p, shell).oneMinus() : doorMask(c, door, p, shell).mul(door.on)) : float(0);
   // Камера в салоне: простые сиденья и панель уступают место подробным.
@@ -212,17 +218,26 @@ function rainOn(c: CarShape, q: ReturnType<typeof layout>, seed: F): { bead: F; 
   const show = smoothstep(0.012, 0.004, q.px).mul(max(q.end, q.side)).mul(swept.mul(screen).mul(smoothstep(0.1, 0.3, U.rain)).mul(0.88).oneMinus());
   return { bead: bead.mul(show) as F, light, blade: blade.mul(screen) as F };
 }
+/** Трещины лобового и заднего стекла. */
+function crackedGlass(c: CarShape, q: ReturnType<typeof layout>, h: V4): F {
+  const at = (pane: readonly [readonly [number, number], readonly [number, number]], x: number): V2 => { const [a, b] = pane, k = Math.hypot(b[0] - a[0], b[1] - a[1]) / (b[1] - a[1]); return vec2(q.p.x.sub(x), q.p.y.sub((a[1] + b[1]) / 2).mul(k)) as unknown as V2; };
+  const over = (v: F): F => smoothstep(0.34, 0.95, v) as F;
+  return mix(cracks(at(c.rear, -0.22), over(h.y as unknown as F), q.px), cracks(at(c.windshield, -0.3), over(h.x as unknown as F), q.px), q.front).mul(q.end) as F;
+}
 /** Прозрачное стекло поверх салона: отражает улицу и чуть затемняет. */
-export function glassMaterial(c: CarShape, noise: THREE.Texture, door?: DoorInputs, leaf = false, seed: F = float(0.37) as F): THREE.Material {
+export function glassMaterial(c: CarShape, noise: THREE.Texture, door?: DoorInputs, leaf = false, seed: F = float(0.37) as F, hurt: V4 | null = null): THREE.Material {
   const q = layout(c), inside = float(0.5).sub(q.glass.add(rim(c, q.end)).sub(0.003).div(q.px)).clamp(0, 1), v = normalize(cameraPosition.sub(positionWorld)), graze = pow(float(1).sub(max(dot(normalWorld as unknown as V3, v), 0)), 5);
   const tintK = c.id === 'classic' ? 0.16 : 0.42, mat = gloss(noise, { albedo: vec3(0.004, 0.006, 0.006), f0: vec3(0.05), rough: float(0.05), coat: float(0.6), shade: float(1) }, { transparent: true, depthWrite: false });
   // Отражение складывается с тем, что видно сквозь стекло, поэтому цвет заранее поделён на непрозрачность.
   const alpha = graze.mul(1 - tintK).add(tintK);
-  const wet = rainOn(c, q, seed), full = max(alpha, max(wet.bead.mul(0.62), wet.blade));
+  const wet = rainOn(c, q, seed), broken = hurt ? crackedGlass(c, q, hurt) : float(0) as F, full = max(max(alpha, max(wet.bead.mul(0.62), wet.blade)), broken.mul(0.92));
   mat.colorNode = vec4(vec3(0.004, 0.006, 0.006), full.mul(inside));
-  mat.emissiveNode = mix((mat.emissiveNode as unknown as V3).div(alpha), U.sky.mul(wet.light).mul(0.36), wet.bead).mul(wet.blade.oneMinus()) as never;
+  mat.emissiveNode = mix((mat.emissiveNode as unknown as V3).div(alpha), U.sky.mul(wet.light).mul(0.36), wet.bead).mul(wet.blade.oneMinus()).add(U.sky.mul(1.5).add(U.key.mul(0.22)).mul(broken)) as never;
+  if (hurt) mat.positionNode = crumple(hurt, hullOf(c)) as never;
+  // Боковые стёкла от сильного удара высыпаются совсем.
+  const spilt = hurt ? q.side.mul(step(0.72, mix(hurt.w, hurt.z, step(0, q.p.x)))) as F : float(0) as F;
   const gone = door ? (leaf ? doorMask(c, door, q.p, float(1)).oneMinus() : doorMask(c, door, q.p, float(1)).mul(door.on)) : float(0);
-  mat.maskNode = inside.mul(step(gone, 0.5)).greaterThan(0.01) as never;
+  mat.maskNode = inside.mul(step(gone.add(spilt), 0.5)).greaterThan(0.01) as never;
   return mat;
 }
 

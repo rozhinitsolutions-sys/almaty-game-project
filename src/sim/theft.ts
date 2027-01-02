@@ -122,11 +122,11 @@ export class Theft {
     const { car, spare, pose } = this;
     if (this.hot) this.drop();
     else {
-      spare.fit(car.spec); spare.body.setEnabled(true);
+      spare.fit(car.spec); spare.dents = car.dents; spare.body.setEnabled(true);
       spare.teleport({ x: car.pos.x, y: car.pos.y - car.spec.rideHeight, z: car.pos.z, yaw: car.yaw });
       spare.snap(); this.left = this.awake = true;
     }
-    this.hot = { kind, colour };
+    this.hot = { kind, colour }; car.dents = new Float32Array(4);
     this.wear(KIND_SPECS[kind]!); car.teleport(pose);
     this.version++;
   }
@@ -151,7 +151,7 @@ export class Theft {
   private own(): void {
     this.hot = null; this.alarm = this.starting = 0; this.left = this.awake = false;
     this.spare.body.setEnabled(false);
-    this.wear(this.career.spec);
+    this.wear(this.career.spec); this.car.dents = this.career.dents[this.career.current];
     this.version++;
   }
   /** Новая игра: всё как было. */

@@ -568,6 +568,8 @@ export class Game {
   private business(): Deal | null {
     const { sim, deal: d } = this, { police, race, career, tour } = sim, R = CONFIG.race;
     const say = (kind: string, title: string, text: string, price: string, a: string, b = '', c = ''): Deal => { d.kind = kind; d.title = title; d.text = text; d.price = price; d.keys = [a, b, c]; return d; };
+    const fix = this.mend(say), broken = sim.car.dents[0]! > CONFIG.damage.smoke[1]!;
+    if (fix && broken) return fix;
     const tale = this.story?.deal(say);
     if (tale !== undefined && (tale?.kind !== 'mission' || sim.missions!.phase !== 'idle')) return tale;
     const party = this.party(say);
@@ -586,6 +588,7 @@ export class Game {
       const next = race.medal > 0 ? R.medals[race.medal - 1]! : 0, goal = next ? `${['Золото', 'Серебро', 'Бронза'][race.medal - 1]}: быстрее ${lap(next)}` : 'Золото уже ваше. Побейте свой рекорд';
       return say('race', 'Серпантин Медеу', `${goal}${race.best ? `\nВаш лучший круг: ${lap(race.best.time)}, его повторит призрак` : ''}\nЗанос приносит очки, R возвращает на дорогу за ${R.reset} с${this.rival ? `\nВызов друга: обгоните ${lap(this.rival)}` : ''}`, next ? `Приз ${tenge(R.prize[race.medal - 1]!)}` : '', 'Старт');
     }
+    if (fix) return fix;
     if (sim.atShop()) return say('shop', 'Автосалон «Алатау»', 'Машины, покраска, лётная лицензия', '', 'Зайти');
     if (sim.mode === 'plane' && career?.licence && tour && !tour.on && sim.plane!.onGround && !sim.plane!.crashed && sim.plane!.speed < 2) return say('tour', 'Облёт города', `${CONFIG.tour.points.map((p) => p[0]).join(', ')}, потом посадка. За мягкую доплатят ${tenge(CONFIG.tour.bonus)}`, tenge(CONFIG.tour.pay), 'Взять');
     const cargo = sim.airlift;
@@ -594,6 +597,17 @@ export class Game {
       return say('airlift', `Рейс: ${goods.title.toLowerCase()}`, `${goods.text}\n${to.title}, ${to.tall} м над землёй, лететь ${(metres / 1000).toFixed(1).replace('.', ',')} км. Срок ${clock(limit)}, за мягкую посадку +${tenge(bonus)}`, tenge(pay), 'Беру', 'Другой');
     }
     return null;
+  }
+  /** При какой битости игрок отказался от ремонта: снова предложим, когда станет хуже. */
+  private waived = 0;
+  /** Машина побита и стоит: мастер приедет на место. В салоне то же вдвое дешевле. */
+  private mend(say: (kind: string, title: string, text: string, price: string, a: string, b?: string, c?: string) => Deal): Deal | null {
+    const { sim } = this, { career } = sim, D = CONFIG.damage;
+    if (!career || sim.theft?.hot || !sim.inCar || sim.car.speed > 1 || sim.race?.on || sim.rally?.on || sim.police?.phase === 'stop') return null;
+    const w = career.wear; if (w < this.waived) this.waived = 0;
+    if (w < D.ask || w < this.waived + 0.12 * Math.sign(this.waived) || sim.atShop()) return null;
+    const front = sim.car.dents[0]!, what = front > D.smoke[1]! ? 'Мотор еле тянет, дым чёрный' : front > D.smoke[0]! ? 'Мотор дымит и теряет силу' : 'Кузов помят, машину тянет в сторону';
+    return say('repair', 'Вызвать мастера', `${what}. В автосалоне починят вдвое дешевле`, tenge(career.bill()), 'Починить', '', 'Потом');
   }
   private readonly closed = new Set<number>();
   /** Карточка гонки с друзьями. undefined — гонки нет, null — карточка сейчас не нужна. */
@@ -638,11 +652,12 @@ export class Game {
   /** true: клавиша относилась к карточке дела. */
   private decide(a: 'yes' | 'more' | 'no'): boolean {
     const { sim } = this, d = this.business();
-    if (this.story && (sim.missions!.phase !== 'idle' || d?.kind === 'mission' || d?.kind === 'invite-mission')) return this.story.decide(d?.kind ?? '', a);
+    if (d?.kind !== 'repair' && this.story && (sim.missions!.phase !== 'idle' || d?.kind === 'mission' || d?.kind === 'invite-mission')) return this.story.decide(d?.kind ?? '', a);
     if (sim.rally?.on || d?.kind === 'rally' || d?.kind === 'invite') { this.answer(d?.kind ?? '', a); return true; }
     if (sim.race?.on) { if (a === 'no') sim.race.stop('Заезд закончен'); return true; }
     if (sim.airlift?.on && sim.mode === 'heli') { if (a === 'no') sim.airlift.stop('Рейс отменён'); return true; }
     if (!d) return false;
+    if (d.kind === 'repair') { if (a === 'no') this.waived = sim.career!.wear; else if (a === 'yes') { sim.career!.repair(); sim.wallet.saved++; this.hud.say('Машина как новая', 2500); } return true; }
     if (d.kind === 'call') { this.city!.decide(a); return true; }
     if (d.kind === 'trial') { this.after(a); return true; }
     if (d.kind === 'airlift' && a === 'more') { sim.airlift!.another(); return true; }

@@ -35,6 +35,7 @@ export class Drivetrain {
     if (reverse) this.gear = -1;
     else if (this.gear < 0) this.gear = 0;
 
+    if (e.electric) return this.hum(vx, throttle, reverse, wheelspin, handbrake, e.electric, dt);
     const ratio = (this.gear < 0 ? e.reverseGear : e.gears[this.gear]!) * e.finalDrive;
     const wheelRpm = ((Math.abs(vx) / this.spec.wheelRadius) * 60) / (2 * Math.PI);
     // Пробуксовка поднимает обороты выше скорости дороги.
@@ -63,6 +64,15 @@ export class Drivetrain {
     const force = (drive * ratio * e.efficiency) / this.spec.wheelRadius;
     const coast = (1 - throttle) * e.coastBrake * clamp(vx / 3, -1, 1);
     return sign * force - coast;
+  }
+
+  /** Электромотор: тяга сразу, без сцепления и передач; отпустил педаль — тормозит и заряжает батарею. */
+  private hum(vx: number, throttle: number, reverse: boolean, wheelspin: number, handbrake: boolean, base: number, dt: number): number {
+    const e = this.spec.engine, wheel = ((Math.abs(vx) / this.spec.wheelRadius) * 60) / (2 * Math.PI), road = wheel * e.finalDrive, target = Math.min(e.redlineRpm, Math.max(e.idleRpm, road * (1 + wheelspin * 0.35 * throttle)));
+    this.rpm += (target - this.rpm) * damp(16, dt);
+    if (handbrake) return 0;
+    const torque = road >= e.redlineRpm ? 0 : e.peakTorque * Math.min(1, base / Math.max(road, 1));
+    return ((reverse ? -1 : 1) * throttle * torque * e.finalDrive * e.efficiency) / this.spec.wheelRadius - (1 - throttle) * e.coastBrake * clamp(vx / 3, -1, 1);
   }
 
   private shift(dir: 1 | -1): void {

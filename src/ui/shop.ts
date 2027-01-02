@@ -31,6 +31,7 @@ export class ShopUi {
     $('shop-close').addEventListener('click', () => this.dialog.close());
     this.dialog.addEventListener('close', closed);
     $('shop-licence').addEventListener('click', () => this.done(career.learn(), S.licence, 'Лицензия ваша. Облёты ждут у самолёта на полосе'));
+    $('shop-fix').addEventListener('click', () => { const price = career.bill(CONFIG.damage.shop); this.done(career.repair(CONFIG.damage.shop), price, 'Машина как новая'); });
     $('shop-paint-price').textContent = `по ${tenge(S.paint)}`;
   }
   open(): void { this.note(''); this.draw(); this.dialog.showModal(); }
@@ -62,6 +63,7 @@ export class ShopUi {
       b.addEventListener('click', () => this.done(career.respray(i), S.paint, `Покрасили: ${name.toLowerCase()}`));
       return b;
     }));
+    const fix = $<HTMLButtonElement>('shop-fix'), whole = career.wear <= 0; fix.disabled = whole; fix.textContent = whole ? 'Машина цела' : `Починить за ${tenge(career.bill(CONFIG.damage.shop))}`;
     $('shop-parts').replaceChildren(...PARTS.map((p) => {
       const el = document.createElement('div'), price = career.next(p), level = career.tune[career.current][p], [name, about] = PART[p];
       el.innerHTML = `<p><b></b><span></span></p><i aria-label="Уровень ${level} из 3">${'●'.repeat(level)}${'○'.repeat(3 - level)}</i><button type="button" id="shop-part-${p}"></button>`;
