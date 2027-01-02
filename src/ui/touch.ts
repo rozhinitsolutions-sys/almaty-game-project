@@ -8,8 +8,9 @@ const DRIVE: Key[] = [{ id: 'gas', text: 'Газ', title: 'Газ', hold: 'gas',
 const AIR: Key[] = [{ id: 'up', text: 'Выше', title: 'Прибавить газ, вверх', hold: 'gas', big: true }, { id: 'down', text: 'Ниже', title: 'Убавить газ, вниз', hold: 'brake', big: true }, { id: 'left', text: '⟲', title: 'Повернуть налево', hold: 'left' }, { id: 'right', text: '⟳', title: 'Повернуть направо', hold: 'right' }, { id: 'stop', text: 'Стоп', title: 'Остановиться', hold: 'stop' }];
 const SETS: Record<Mode, Key[]> = {
   car: DRIVE, heli: AIR, plane: [...AIR, { id: 'gear', text: 'Шасси', title: 'Шасси', act: 'gear' }, { id: 'flaps', text: 'Закрылки', title: 'Закрылки', act: 'flaps' }],
-  foot: [{ id: 'jump', text: 'Прыжок', title: 'Прыжок', hold: 'stop', big: true }], fall: [], ride: [], cabin: [{ id: 'free', text: 'Быстрее', title: 'Отпустить тормоз', hold: 'gas', big: true }, { id: 'slow', text: 'Тише', title: 'Притормозить', hold: 'brake', big: true }],
+  foot: [{ id: 'jump', text: 'Прыжок', title: 'Прыжок', hold: 'stop', big: true }, { id: 'cycle', text: 'Велосипед', title: 'Взять велосипед или самокат', act: 'cycle' }], fall: [], ride: [], cabin: [{ id: 'free', text: 'Быстрее', title: 'Отпустить тормоз', hold: 'gas', big: true }, { id: 'slow', text: 'Тише', title: 'Притормозить', hold: 'brake', big: true }],
 };
+const CYCLE: Key[] = [{ id: 'sprint', text: 'Сильнее', title: 'Крутить изо всех сил', hold: 'boost', big: true }, { id: 'hop', text: 'Подскок', title: 'Подскок', hold: 'stop' }, { id: 'swap', text: 'Сменить', title: 'Велосипед или самокат', act: 'cycle' }, { id: 'bell', text: 'Звонок', title: 'Звонок', hold: 'horn' }];
 const TOP: Key[] = [{ id: 'menu', text: 'Меню', title: 'Меню', act: 'menu' }, { id: 'cam', text: 'Камера', title: 'Сменить камеру', act: 'camera' }, { id: 'back', text: 'На дорогу', title: 'Вернуть на дорогу или подогнать машину', act: 'recover' }];
 
 export const isTouch = (): boolean => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -63,7 +64,9 @@ export class Touch {
   }
   private free(): void { Object.assign(this.held, { x: 0, y: 0, gas: false, brake: false, stop: false, boost: false, horn: false, left: false, right: false }); this.knob.style.transform = ''; }
   /** Сменились режим или машина. */
-  show(mode: Mode, nitro: boolean): void {
+  private cycling = false;
+  show(mode: Mode, nitro: boolean, cycling = false): void {
+    if (cycling !== this.cycling) { this.cycling = cycling; this.mode = mode; this.free(); this.keys.replaceChildren(...(cycling ? CYCLE : SETS[mode]).map((k) => this.button(k))); }
     if (mode !== this.mode) { this.mode = mode; this.free(); this.keys.replaceChildren(...SETS[mode].map((k) => this.button(k))); }
     const b = this.keys.querySelector<HTMLElement>('[data-key="boost"]');
     if (b && b.hidden === nitro) b.hidden = !nitro;

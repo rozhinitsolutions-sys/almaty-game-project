@@ -104,7 +104,7 @@ export class FriendsView {
         if (craft) { craft.visible = o > 0.02; craft.position.set(g.x, g.y + 1.32, g.z); craft.rotation.set(-mix(7) * open, g.yaw, -mix(6) * open, 'YXZ'); craft.scale.set(0.09 + 0.91 * open ** 1.6, 0.45 + 0.55 * Math.min(1, o * 2.2), 0.16 + 0.84 * open); }
         continue;
       }
-      g.kind = 'walk'; g.gait = mix(4); g.speed = now[5]!; g.fall = mix(6); g.air = mix(7);
+      g.kind = 'walk'; g.ride = f.state.ride === 1 || f.state.ride === 2 ? f.state.ride : 0; g.gait = mix(4); g.speed = now[5]!; g.fall = mix(6); g.air = mix(7);
     }
     // Пассажиры: после всех машин, чтобы сидеть в уже сдвинутых.
     for (const { friend: f, guest: g } of this.bodies) {

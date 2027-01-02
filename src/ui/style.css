@@ -8,9 +8,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #c3d3df; col
 #place { display: flex; justify-content: flex-end; width: max-content; justify-self: end; gap: 12px; margin: 0 0 8px; min-height: 1.4em; font-size: 17px; }
 #street { text-align: right; white-space: nowrap; }
 #time { font-variant-numeric: tabular-nums; }
+body[data-mode="bike"] :is(#gear, #dash .track, #turn, #radio) { display: none; }
 body:is([data-mode="walk"], [data-mode="cabin"]) :is(#dash .line, #dash .track, #radio) { display: none; }
 #hints li, body[data-mode] #hints .extra { display: none; }
-body[data-mode="walk"] #hints .walk:not(.extra), body[data-mode="drive"] #hints .drive:not(.extra), body[data-mode="plane"] #hints .plane, body[data-mode="heli"] #hints .heli, body[data-mode="fall"] #hints .fall, body[data-mode="cabin"] #hints .cabin, body[data-mode="ride"] #hints .ride { display: list-item; }
+body[data-mode="walk"] #hints .walk:not(.extra), body[data-mode="bike"] #hints .bike, body[data-mode="drive"] #hints .drive:not(.extra), body[data-mode="plane"] #hints .plane, body[data-mode="heli"] #hints .heli, body[data-mode="fall"] #hints .fall, body[data-mode="cabin"] #hints .cabin, body[data-mode="ride"] #hints .ride { display: list-item; }
 /* В воздухе вместо передачи: высота, подъём, рычаг газа. */
 #dash .line.air, #dash .plane-only, #warn { display: none; }
 body:is([data-mode="plane"], [data-mode="heli"], [data-mode="fall"]) :is(#dash .air) { display: flex; }
@@ -470,3 +471,29 @@ body.cockpit #map { transform: scale(.72); transform-origin: left bottom; }
 #line b { font-size: 15px; font-weight: 700; color: var(--mute); }
 body.touch #line { bottom: auto; top: calc(128px + env(safe-area-inset-top)); max-width: 46vw; padding: 6px 12px; font-size: 14.5px; }
 body.touch #line b { font-size: 13px; }
+
+/* Большая карта. */
+#atlas { width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; border: 0; background: #1b1e1f; color: var(--ink); overflow: hidden; }
+#atlas-map { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; outline: none; }
+#atlas aside { position: absolute; left: 0; top: 0; bottom: 0; width: 272px; display: flex; flex-direction: column; gap: 14px; padding: 32px 0 0 28px; background: var(--panel); }
+#atlas h1 { margin: 0; font-size: 34px; line-height: 1; letter-spacing: -.02em; }
+#atlas-find { min-height: 44px; margin-right: 24px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--lift); color: var(--ink); font: inherit; }
+#atlas-list { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 16px 24px 0; }
+#atlas-list button { display: block; width: 100%; min-height: 40px; padding: 6px 0; border-radius: 0; background: none; text-align: left; font-weight: 500; line-height: 1.25; }
+#atlas-list p { margin: 8px 0; color: var(--mute); }
+#atlas-zoom { position: absolute; right: 24px; top: 88px; display: grid; gap: 8px; }
+#atlas-zoom button, #atlas-close { background: var(--panel); }
+#atlas-close { position: absolute; right: 24px; top: 24px; }
+#atlas-card { position: absolute; left: calc(272px + (100% - 272px) / 2); bottom: 52px; translate: -50% 0; width: max-content; max-width: calc(100% - 48px); display: grid; grid-template-columns: auto auto; gap: 12px; padding: 18px 20px; border-radius: 12px; background: var(--panel); }
+#atlas-card[hidden] { display: none; }
+#atlas-card p { grid-column: 1 / -1; display: flex; gap: 14px; align-items: baseline; margin: 0; }
+#atlas-name { font-size: 20px; line-height: 1.2; }
+#atlas-far { color: var(--mute); white-space: nowrap; }
+#atlas-ride { background: var(--sun); color: #2a1c00; }
+#atlas-osm { position: absolute; right: 24px; bottom: 16px; margin: 0; color: var(--mute); font-size: 12px; }
+@media (max-width: 760px) { #atlas aside { display: none; } #atlas-card { left: 50%; grid-template-columns: 1fr; width: calc(100% - 32px); max-width: 420px; bottom: 36px; } #atlas-zoom { top: 76px; right: 16px; } #atlas-close { right: 16px; top: 16px; } }
+body.touch #map { pointer-events: auto; }
+body:has(#atlas[open]) #touch { visibility: hidden; }
+/* Занавес на время быстрой поездки. */
+#curtain { position: fixed; inset: 0; z-index: 30; background: #121415; opacity: 0; pointer-events: none; transition: opacity .28s; }
+#curtain.on { opacity: 1; pointer-events: auto; }

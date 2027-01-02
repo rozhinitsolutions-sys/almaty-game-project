@@ -4,10 +4,10 @@ import { emptyFly, type FlyInput } from '../sim/plane';
 import type { Mode } from '../sim/simulation';
 import { emptyWalk, type WalkInput } from '../sim/walker';
 
-export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'lights' | 'talk';
+export type Action = 'recover' | 'camera' | 'stats' | 'menu' | 'mute' | 'door' | 'yes' | 'more' | 'no' | 'gear' | 'flaps' | 'radio' | 'lights' | 'talk' | 'cycle' | 'map';
 import type { Held } from './touch';
 
-const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
+const ACTIONS: Record<string, Action> = { KeyR: 'recover', KeyV: 'camera', F3: 'stats', Escape: 'menu', KeyM: 'map', KeyK: 'mute', KeyE: 'door', KeyN: 'radio', KeyL: 'lights', KeyC: 'talk', KeyB: 'cycle', KeyG: 'gear', KeyF: 'flaps', Digit1: 'yes', Digit2: 'more', Digit3: 'no', Numpad1: 'yes', Numpad2: 'more', Numpad3: 'no' };
 const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight', 'KeyT', 'KeyH']);
 const PAD_ACTIONS: readonly (readonly [number, Action])[] = [[3, 'door'], [1, 'recover'], [2, 'camera'], [9, 'menu'], [12, 'yes'], [15, 'more'], [13, 'no'], [14, 'radio']];
 
@@ -19,6 +19,8 @@ export class Input {
   mode: Mode = 'foot';
   /** Кнопки на экране телефона. */
   readonly touch: Held = { x: 0, y: 0, gas: false, brake: false, stop: false, boost: false, horn: false, left: false, right: false };
+  /** Под героем два колеса: рычажок вверх только едет, жать изо всех сил — отдельная кнопка. */
+  riding = false;
   private finger = -1; private fx = 0; private fy = 0;
   /** Стрелка вниз поднимает нос, как у настоящего штурвала; иначе наоборот. */
   stick = true;
@@ -107,7 +109,7 @@ export class Input {
     d.steer = on('KeyA', 'ArrowLeft') - on('KeyD', 'ArrowRight');
     d.handbrake = k.has('Space');
     w.z = d.throttle - d.brake;
-    w.x = -d.steer;
+    w.x = -d.steer; w.ring = k.has('KeyH');
     w.run = on('ShiftLeft', 'ShiftRight') === 1;
     w.jump = d.handbrake;
     d.boost = w.run; d.horn = k.has('KeyH');
@@ -120,12 +122,12 @@ export class Input {
     const t = this.touch;
     if (t.x || t.y || t.gas || t.brake || t.stop || t.boost || t.horn || t.left || t.right) {
       if (t.x) { d.steer = -t.x; w.x = t.x; roll = -t.x; }
-      if (t.y) { w.z = -t.y; w.run = Math.hypot(t.x, t.y) > 0.85; pitch = t.y * this.nose; }
+      if (t.y) { w.z = -t.y; w.run = this.riding ? t.boost : Math.hypot(t.x, t.y) > 0.85; pitch = t.y * this.nose; }
       if (t.gas) { d.throttle = 1; w.z = Math.max(w.z, this.mode === 'cabin' ? 1 : w.z); }
       if (t.brake) { d.brake = 1; if (this.mode === 'cabin') w.z = -1; }
       if (t.gas !== t.brake) f.lever = t.gas ? 1 : -1;
       if (t.stop) { d.handbrake = w.jump = f.stop = true; }
-      d.boost ||= t.boost; d.horn ||= t.horn;
+      d.boost ||= t.boost; d.horn ||= t.horn; w.ring ||= t.horn;
       if (t.left !== t.right) yaw = t.left ? 1 : -1;
     }
     for (const pad of navigator.getGamepads?.() ?? []) {

@@ -61,6 +61,13 @@
   <li class="net"><kbd>C</kbd> фразы, гонка</li>
   <li class="walk"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> идти</li>
   <li class="walk"><kbd>Shift</kbd> бег</li>
+  <li class="walk"><kbd>B</kbd> велосипед, самокат</li>
+  <li class="bike"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ехать и тормозить</li>
+  <li class="bike"><kbd>Shift</kbd> крутить сильнее</li>
+  <li class="bike"><kbd>Пробел</kbd> подскок</li>
+  <li class="bike"><kbd>H</kbd> звонок</li>
+  <li class="bike"><kbd>B</kbd> сменить на самокат или обратно</li>
+  <li class="bike"><kbd>E</kbd> слезть</li>
   <li class="walk extra"><kbd>Пробел</kbd> прыжок</li>
   <li class="walk extra"><kbd>R</kbd> подогнать машину</li>
   <li class="drive"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> езда</li>
@@ -96,6 +103,7 @@
   <li class="cabin"><kbd>V</kbd> камера</li>
   <li class="ride"><kbd>E</kbd> выйти или попросить остановиться</li>
   <li class="ride"><kbd>V</kbd> камера, вид из салона</li>
+  <li class="walk drive bike"><kbd>M</kbd> карта города</li>
   <li class="walk drive"><kbd>Esc</kbd> меню, места и полёт</li>
   <li class="plane heli fall cabin ride"><kbd>Esc</kbd> меню</li>
 </ul>
@@ -103,6 +111,16 @@
 <pre id="stats" hidden></pre>
 <p id="note" role="status"></p>
 <p id="osm">© OpenStreetMap contributors</p>
+
+<dialog id="atlas" aria-label="Карта города">
+  <canvas id="atlas-map" tabindex="0" aria-label="Карта города: стрелки двигают, плюс и минус меняют масштаб"></canvas>
+  <aside><h1>Карта</h1><input id="atlas-find" type="text" placeholder="Найти место" aria-label="Найти место" autocomplete="off"><div id="atlas-list"></div></aside>
+  <div id="atlas-zoom"><button type="button" id="atlas-in" aria-label="Ближе">+</button><button type="button" id="atlas-out" aria-label="Дальше">−</button><button type="button" id="atlas-me">Где я</button></div>
+  <section id="atlas-card" hidden><p><b id="atlas-name"></b><span id="atlas-far"></span></p><button type="button" id="atlas-ride">Вызвать машину: сразу там</button><button type="button" id="atlas-lead">Показать дорогу</button></section>
+  <button type="button" id="atlas-close">Закрыть</button>
+  <p id="atlas-osm">© OpenStreetMap contributors</p>
+</dialog>
+<div id="curtain" aria-hidden="true"></div>
 
 <dialog id="menu" aria-labelledby="menu-title">
   <nav>
@@ -266,7 +284,7 @@
   <section><h2>В самолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>газ</dd></div><div><dt><kbd>↓</kbd><kbd>↑</kbd></dt><dd>нос вверх и вниз</dd></div><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>крен</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>руль направления</dd></div><div><dt><kbd>F</kbd><kbd>G</kbd></dt><dd>закрылки, шасси</dd></div><div><dt><kbd>E</kbd></dt><dd>прыгнуть, потом раскрыть парашют</dd></div></dl></section>
   <section><h2>В вертолёте</h2><dl><div><dt><kbd>W</kbd><kbd>S</kbd></dt><dd>вверх и вниз</dd></div><div><dt><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd></dt><dd>лететь вперёд, назад и вбок</dd></div><div><dt><kbd>A</kbd><kbd>D</kbd></dt><dd>повернуться</dd></div><div><dt><kbd>Пробел</kbd></dt><dd>остановиться и зависнуть</dd></div><div><dt><kbd>E</kbd></dt><dd>выйти на земле и на крыше, в воздухе прыгнуть</dd></div><div><dt><kbd>R</kbd></dt><dd>вернуться на площадку у Арбата</dd></div><div><dt><kbd>1</kbd></dt><dd>взять рейс с грузом на крышу, когда вертолёт стоит</dd></div></dl></section>
   <section><h2>Серия трюков</h2><dl><div><dt>Впритирку</dt><dd>обгоните машину вплотную и не заденьте её</dd></div><div><dt>Встречная</dt><dd>держитесь на полосе навстречу потоку</dd></div><div><dt>Занос, прыжок, скорость</dt><dd>тоже дают очки и поднимают множитель</dd></div><div><dt>Деньги</dt><dd>приходят, когда пару секунд едете спокойно. Удар сжигает серию</dd></div></dl></section>
-  <section><h2>Дела и прочее</h2><dl><div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>ответить на карточке справа: ещё раз, следующее, закрыть</dd></div><div><dt><kbd>Enter</kbd></dt><dd>написать в чат всем в городе</dd></div><div><dt><kbd>C</kbd></dt><dd>сказать фразу друзьям или позвать их на гонку</dd></div><div><dt><kbd>T</kbd></dt><dd>держать, чтобы время шло быстрее</dd></div><div><dt><kbd>M</kbd></dt><dd>звук</dd></div><div><dt><kbd>F3</kbd></dt><dd>кадры в секунду</dd></div><div><dt><kbd>Esc</kbd></dt><dd>меню</dd></div></dl></section>
+  <section><h2>Дела и прочее</h2><dl><div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>ответить на карточке справа: ещё раз, следующее, закрыть</dd></div><div><dt><kbd>Enter</kbd></dt><dd>написать в чат всем в городе</dd></div><div><dt><kbd>C</kbd></dt><dd>сказать фразу друзьям или позвать их на гонку</dd></div><div><dt><kbd>T</kbd></dt><dd>держать, чтобы время шло быстрее</dd></div><div><dt><kbd>M</kbd></dt><dd>карта города: найти место, показать дорогу или сразу оказаться там</dd></div><div><dt><kbd>K</kbd></dt><dd>звук</dd></div><div><dt><kbd>B</kbd></dt><dd>пешком: велосипед или самокат</dd></div><div><dt><kbd>F3</kbd></dt><dd>кадры в секунду</dd></div><div><dt><kbd>Esc</kbd></dt><dd>меню</dd></div></dl></section>
   </div>
   <p class="keys">Щелчок по игре захватывает мышь, Esc отпускает. Раскладка клавиатуры любая. Геймпад: курки газ и тормоз, левый стик руль, правый камера.</p>
   <div class="buttons"><button id="help-close" type="button" autofocus>Понятно</button><button id="to-credits" type="button">Источники</button></div>

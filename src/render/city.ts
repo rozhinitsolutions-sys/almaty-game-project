@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { CONFIG } from '../config';
 import type { City } from '../world/city';
 import { TILE } from '../world/format';
+import type { Felled } from '../sim/felled';
 import type { TileMesh } from '../world/tile';
 import { CityThings, propMaterial } from './cityThings';
 import { FacadeThings } from './facadeThings';
@@ -31,6 +32,7 @@ export class CityView {
   private readonly freeWear: THREE.Mesh[] = [];
   private readonly empty = new THREE.BufferGeometry();
   private version = -1;
+  private fell = 0;
   private lastX = 1e9;
   private lastZ = 1e9;
 
@@ -69,7 +71,7 @@ export class CityView {
   takeAll(): void { while (this.city.blocks.length) this.takeBlocks(); }
 
   /** small: ставить ли мелочи на фасады вокруг точки. */
-  update(x: number, z: number, small = true): void {
+  update(x: number, z: number, small = true, felled: Felled | null = null): void {
     const { city } = this;
     this.takeBlocks();
     const changed = city.version !== this.version;
@@ -83,10 +85,13 @@ export class CityView {
       for (const t of city.tiles.values()) if (!this.tiles.has(t.key)) this.tiles.set(t.key, this.addTile(t.mesh));
       this.far.mark();
     }
-    if (!small || (!changed && Math.hypot(x - this.lastX, z - this.lastZ) < C.refresh)) return;
+    const fell = (felled?.version ?? 0) !== this.fell;
+    if (felled?.moving) this.things.sway();
+    if (!small || (!changed && !fell && Math.hypot(x - this.lastX, z - this.lastZ) < C.refresh)) return;
     this.lastX = x;
     this.lastZ = z;
-    this.things.refresh(city, x, z);
+    this.fell = felled?.version ?? 0;
+    this.things.refresh(city, x, z, felled);
     this.fronts.refresh(city, x, z);
   }
 

@@ -43,6 +43,7 @@ import { LandmarksView } from './landmarks';
 import { RegionView } from './regionView';
 import { createRenderer, type Backend } from './renderer';
 import { SignalsView } from './signals';
+import { PlatesView } from './platesView';
 import { createSky, Daylight } from './sky';
 import { CallView } from './callView';
 import { MissionView } from './missionView';
@@ -133,6 +134,8 @@ export class View {
   private treeY = 1e9;
   private treeZ = 1e9;
   private lampX = 1e9;
+  private lampsOut = 0;
+  private readonly plates: PlatesView | null = null;
   private lampZ = 1e9;
   // Снимок неба для отражений и рассеянного света.
   private readonly env: THREE.PMREMGenerator;
@@ -184,7 +187,8 @@ export class View {
       if (city.net && sim.traffic) {
         this.traffic = new TrafficView(sim.traffic, sim.parkedCars, assets.cars, noise);
         this.signals = new SignalsView(city, city.net);
-        scene.add(this.traffic.group, this.signals.group);
+        this.plates = new PlatesView(city, noise);
+        scene.add(this.traffic.group, this.signals.group, this.plates.group);
       }
     } else if (model.kind === 'testground') {
       const outer = new THREE.Mesh(new THREE.RingGeometry(300, 3400, 48, 1).rotateX(-Math.PI / 2).translate(0, 4, 0), new THREE.MeshStandardMaterial({ color: 0x8c8450, roughness: 1 })), statics = createStatics(model);
@@ -200,9 +204,10 @@ export class View {
 
     this.props = new PropsView(sim);
     this.car = new CarView(sim.car, assets.cars, noise, false, true);
-    this.crowd = new CrowdView(sim, assets.people, noise, assets.surfaces.people);
+    this.crowd = new CrowdView(sim, assets.people, noise, assets.surfaces.people, U.night);
     this.crowd.park = this.landmarks?.park ?? null;
-    scene.add(this.props.group, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.crowd.feet, this.skids.mesh, this.smoke.mesh, this.glows.mesh, this.fall.mesh, this.rain.mesh);
+    this.crowd.glows = this.glows;
+    scene.add(this.crowd.cycles.group, this.props.group, this.car.group, this.crowd.humans.group, this.crowd.umbrellas.mesh, this.crowd.feet, this.skids.mesh, this.smoke.mesh, this.glows.mesh, this.fall.mesh, this.rain.mesh);
     if (sim.plane && sim.chute) {
       this.plane = new PlaneView(sim.plane, noise); this.chute = new ChuteView(sim.chute, noise);
       scene.add(this.plane.group, this.chute.group, this.chute.pack);
@@ -511,7 +516,7 @@ export class View {
     this.crowd.update(alpha, dt, camera);
     this.chute?.update(sim.mode === 'fall', this.crowd.hero, this.crowd.back, dt);
     if (this.scenic) { focus.copy(this.crowd.hero); if (this.showing) this.portrait(dt); else this.pan(dt); }
-    else if (sim.onFoot) { focus.copy(this.crowd.hero); chase.walk(sim.walker, focus, dt); }
+    else if (sim.onFoot) { focus.copy(this.crowd.hero); if (sim.walker.mount) chase.cycle(sim.walker, focus, dt); else chase.walk(sim.walker, focus, dt); }
     else if (sim.mode === 'plane') { focus.copy(this.plane!.position); chase.fly(sim.plane!, focus, this.plane!.quaternion, dt); }
     else if (sim.mode === 'heli') { focus.copy(this.heli!.position); chase.fly(sim.heli!, focus, this.heli!.quaternion, dt, CONFIG.camera.heli); }
     else if (sim.mode === 'cabin') { focus.copy(this.crowd.hero); const { fair } = sim; if (fair?.on === 'coaster') chase.coast(focus, this.landmarks!.park!.quat, fair.pose.yaw, fair.v, dt); else chase.ride(focus, dt); }
@@ -520,6 +525,7 @@ export class View {
     else { focus.copy(this.car.position); chase.update(sim.car, focus, this.car.quaternion, dt, cab ? this.eye : null); }
     this.traffic?.update(alpha, camera, night, glows, this.street!);
     const c = camera.position;
+    this.signals?.knock(sim.felled); this.plates?.update(focus.x, focus.z, sim.felled);
     this.signals?.update(sim.traffic!.time, c.x, c.z, night, glows);
     this.street?.glow(glows, c.x, c.z, night);
     glows.end();
@@ -527,8 +533,8 @@ export class View {
     this.smoke.update(dt, camera);
     // С высоты мелочей на фасадах не видно, и пересчитывать их на скорости незачем.
     const low = sim.height < CONFIG.region.street;
-    this.city?.update(focus.x, focus.z, low);
-    if (low && this.street && Math.hypot(focus.x - this.lampX, focus.z - this.lampZ) > 24) { this.lampX = focus.x; this.lampZ = focus.z; this.street.refresh(focus.x, focus.z); }
+    this.city?.update(focus.x, focus.z, low, sim.felled);
+    if (low && this.street && (Math.hypot(focus.x - this.lampX, focus.z - this.lampZ) > 24 || this.lampsOut !== sim.felled.version)) { this.lampsOut = sim.felled.version; this.lampX = focus.x; this.lampZ = focus.z; this.street.refresh(focus.x, focus.z, sim.felled); }
     const solid = (this.city?.solid ?? 0) + (this.region?.version ?? 0);
     if (solid !== this.solid) { this.solid = solid; this.shadow.refresh(); }
     this.occlusion?.update(daylight.dir);

@@ -10,6 +10,7 @@ import { Calls } from './calls';
 import { Missions } from './missions';
 import { Parked } from './parked';
 import { People } from './people';
+import { Felled } from './felled';
 import { CAMERA_RAY, createPhysics, RAPIER, THINGS, WHEEL_RAY, type PhysicsWorld } from './physics';
 import { emptyFly, Plane, type FlyInput } from './plane';
 import { Surroundings } from './surroundings';
@@ -37,10 +38,11 @@ import { Traffic, type Viewer } from './traffic';
 import { gapTo, Theft } from './theft';
 import { TrafficBodies } from './trafficBodies';
 import { clamp, wrapAngle } from '../world/math';
+import type { CycleKind } from './cycle';
 import { emptyWalk, Walker, type WalkInput } from './walker';
 
 /** Что вышло из нажатия E: у машины, у самолёта и в воздухе. */
-export type DoorResult = 'steal' | 'own' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar' | 'ride' | 'ask';
+export type DoorResult = 'steal' | 'own' | 'in' | 'out' | 'far' | 'braking' | 'blocked' | 'busy' | 'board' | 'climbOut' | 'rolling' | 'low' | 'jump' | 'chute' | 'queue' | 'hurry' | 'soar' | 'ride' | 'ask' | 'cycle' | 'off';
 /** Чем сейчас управляет игрок. fall: свободное падение и полёт под куполом. */
 export type Mode = 'car' | 'foot' | 'plane' | 'heli' | 'fall' | 'cabin' | 'ride';
 
@@ -48,6 +50,8 @@ export type Mode = 'car' | 'foot' | 'plane' | 'heli' | 'fall' | 'cabin' | 'ride'
 export class Simulation {
   readonly model: TestgroundModel | City;
   readonly physics: PhysicsWorld;
+  /** Сбитые машиной столбы, урны и стойки. */
+  readonly felled: Felled;
   readonly car: Car;
   readonly walker: Walker;
   readonly clock = new Clock();
@@ -138,6 +142,7 @@ export class Simulation {
     this.physics.world.step();
     this.car = new Car(this.physics, start, CONFIG.cars.oldSedan);
     this.walker = new Walker(this.physics);
+    this.felled = new Felled(this.physics, this.car);
     this.friends = new Friends(this.physics);
     if (model.kind === 'city' && model.files.land) {
       this.air = new Surroundings(model);
@@ -267,6 +272,8 @@ export class Simulation {
     this.weather.update(dt); this.road();
     this.friends.step(p.x, p.z, car.pos);
     if (mode === 'ride') this.rideAlong();
+    this.felled.before(dt);
+    if (this.felled.list.length) this.felled.tidy(p.x, p.z);
     this.physics.world.step();
     if (!this.carAsleep) car.afterStep();
     this.police?.after(); this.theft?.after();
@@ -596,11 +603,58 @@ export class Simulation {
 
   private stroll(walk: WalkInput, dt: number): void {
     const { walker, car, traffic, people } = this;
+    if (walker.mount) this.terrain();
     walker.update(walk, dt);
+    if (walker.spilled) { walker.spilled = false; this.lay(walker.cycle.kind, true); }
     people?.makeRoom(walker.pos.x, walker.pos.z, 0.55);
     if (!traffic) return;
     for (const c of traffic.cars) if (c.on && Math.abs(c.x - walker.pos.x) < 5 && Math.abs(c.z - walker.pos.z) < 5) walker.bump(c.x, c.z, c.yaw, c.wide, c.half, Math.sin(c.yaw) * c.v, Math.cos(c.yaw) * c.v);
     if (car.speed > 1) walker.bump(car.pos.x, car.pos.z, car.yaw, car.spec.halfSize.x, car.spec.halfSize.z, car.vel.x, car.vel.z);
+  }
+
+  // ── Велосипед и самокат ──
+  /** Где герой оставил своё: kind 0 — нигде. lying — брошено на бок. */
+  readonly cycle = { kind: 0 as 0 | CycleKind, x: 0, y: 0, z: 0, yaw: 0, lying: false };
+  private look = 0;
+  /** Подъём и трава под колёсами: пять раз в секунду хватает. */
+  private terrain(): void {
+    if (this.look-- > 0) return;
+    this.look = 11;
+    const { walker: w } = this, s = Math.sin(w.yaw) * 1.2, c = Math.cos(w.yaw) * 1.2, { x, y, z } = w.pos, rise = (this.groundAt(x + s, z + c, y + 0.5) - this.groundAt(x - s, z - c, y + 0.5)) / 2.4;
+    w.slope = Math.max(-0.45, Math.min(0.45, rise));
+    const { ray } = this; ray.origin.x = x; ray.origin.y = y + 0.6; ray.origin.z = z; ray.dir.x = ray.dir.z = 0; ray.dir.y = -1;
+    const hit = this.physics.world.castRay(ray, 1.5, false, undefined, WHEEL_RAY), kind = hit ? this.physics.surfaceOf(hit.collider, x, z) : 'asphalt';
+    w.loose = kind !== 'asphalt' && kind !== 'paving';
+  }
+  private lay(kind: CycleKind, lying: boolean): void { const { cycle: c, walker: { pos, yaw } } = this; c.kind = kind; c.x = pos.x; c.y = pos.y; c.z = pos.z; c.yaw = yaw; c.lying = lying; }
+  /** Что на двух колёсах можно взять рядом: своё оставленное или со стойки проката. 0 — ничего. */
+  cycleNear(): 0 | CycleKind {
+    if (!this.onFoot || this.walker.mount) return 0;
+    const { pos } = this.walker, { cycle: c } = this, R = CONFIG.cycle.reach;
+    if (c.kind && Math.hypot(c.x - pos.x, c.z - pos.z) < R && Math.abs(c.y - pos.y) < 2) return c.kind;
+    return this.model.kind === 'city' ? (this.model as City).rental(pos.x, pos.z, R + 0.8) : 0;
+  }
+  /** Сесть. Прежний, оставленный где-то, возвращается в прокат. */
+  mount(kind: CycleKind): boolean {
+    const { walker: w, cycle: c } = this;
+    if (!this.onFoot || w.down > 0) return false;
+    if (w.mount) { w.ride(kind); return true; }
+    // Своё поднимаем там, где оно стоит, если туда можно встать.
+    if (c.kind === kind && Math.hypot(c.x - w.pos.x, c.z - w.pos.z) < CONFIG.cycle.reach) w.yaw = c.yaw;
+    c.kind = 0; this.look = 0; w.ride(kind);
+    return true;
+  }
+  /** Слезть: едет дольше секунды — сначала тормозит сам герой, поэтому с ходу не спрыгивают. */
+  dismount(): boolean {
+    const { walker: w } = this, { pos, yaw } = w, kind = w.mount;
+    if (!kind || Math.abs(w.cycle.v) > 4) return false;
+    this.lay(kind, false);
+    for (const side of [0.6, -0.6]) {
+      const x = pos.x + Math.cos(yaw) * side, z = pos.z - Math.sin(yaw) * side, y = this.groundAt(x, z, pos.y + 0.5);
+      if (Math.abs(y - pos.y) < 0.6 && w.fits(x, y, z, this.car.body)) { w.place(x, y + 0.03, z, yaw); return true; }
+    }
+    w.mount = 0; w.vel.x = w.vel.z = 0;
+    return true;
   }
 
   /** Поток и прохожие узнают, где игрок и его машина. */
@@ -610,7 +664,7 @@ export class Simulation {
     const a = traffic.obstacles[0]!, b = traffic.obstacles[1]!;
     a.on = true; a.x = car.pos.x; a.y = car.pos.y; a.z = car.pos.z; a.yaw = car.yaw; a.hx = car.spec.halfSize.x; a.hz = car.spec.halfSize.z;
     a.vx = this.carAsleep ? 0 : car.vel.x; a.vz = this.carAsleep ? 0 : car.vel.z;
-    b.on = this.onFoot; b.x = walker.pos.x; b.y = walker.pos.y; b.z = walker.pos.z; b.vx = walker.vel.x; b.vz = walker.vel.z; b.hz = walker.down > 0 ? 0.9 : 0.3;
+    b.on = this.onFoot; b.x = walker.pos.x; b.y = walker.pos.y; b.z = walker.pos.z; b.vx = walker.vel.x; b.vz = walker.vel.z; b.hz = walker.down > 0 || walker.mount ? 0.9 : 0.3; b.yaw = walker.yaw;
   }
 
   /** Далеко от игрока земли в физике нет: оставленная машина замирает и не проваливается. */
@@ -633,6 +687,7 @@ export class Simulation {
     if (this.mode === 'ride') { if (this.host!.car.speed > CONFIG.online.board) return 'ask'; return this.alongside(false) ? 'out' : 'blocked'; }
     if (this.onFoot) {
       if (walker.down > 0) return 'busy';
+      if (walker.mount) return this.dismount() ? 'off' : 'blocked';
       const pal = this.pal();
       if (pal && this.ride(pal)) return 'ride';
       if (this.atEdge()) return this.leap();
@@ -659,7 +714,7 @@ export class Simulation {
         this.onFoot = false; walker.leave();
         return 'steal';
       }
-      if (what === '') return 'far';
+      if (what === '') { const kind = this.cycleNear(); return kind && this.mount(kind) ? 'cycle' : 'far'; }
       this.onFoot = false;
       walker.leave();
       return 'in';

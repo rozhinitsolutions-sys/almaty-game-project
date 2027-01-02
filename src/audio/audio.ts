@@ -203,6 +203,8 @@ export class GameAudio {
     for (const o of [saw, low, chop]) o.start();
     this.prop = { out, tone: propTone, saw, low, chop };
     this.horn = gain(0, this.street);
+    this.rubber = gain(0, this.street); this.rubberTone = band('bandpass', 600, 0.6); noiseLoop().connect(this.rubberTone).connect(this.rubber);
+    this.whine = gain(0, this.street); this.whineTone = ctx.createOscillator(); this.whineTone.type = 'triangle'; this.whineTone.connect(this.whine); this.whineTone.start();
     this.klaxon = gain(0, this.street);
     for (const f of [392, 494]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(band('lowpass', 2300, 0.7)).connect(this.klaxon); o.start(); }
     const reed = ctx.createOscillator(); reed.type = 'sawtooth'; reed.frequency.value = 640; reed.connect(band('bandpass', 1300, 1.2)).connect(this.horn); reed.start();
@@ -265,6 +267,7 @@ export class GameAudio {
       this.thud(clamp(car.impact / 9, 0.08, 1));
     }
     car.impact = 0;
+    if (sim.felled.clang > 0.05) { this.thud(sim.felled.clang * 0.7); sim.felled.clang = 0; }
     this.sky(ctx, sim);
     this.tuner!.update(this.paused || !(inside || sim.mode === 'ride') ? 0 : this.station, this.radio * A.radio, this.cabin);
     this.chase(ctx, sim, heading);
@@ -406,14 +409,25 @@ export class GameAudio {
     if (sim.bodies) sim.bodies.crash = 0;
     if (sim.parkedCars) sim.parkedCars.crash = 0;
     if (sim.onFoot !== this.wasOnFoot) { this.wasOnFoot = sim.onFoot; if (sim.mode !== 'fall') this.tick(ctx, 0.5, 240, 0.12); }
+    // Колёса: шорох шин, стрекот втулки накатом или гул мотора, звонок.
+    const two = sim.onFoot ? walker.mount : 0, cv = two && !this.paused ? Math.abs(walker.cycle.v) : 0;
+    set(this.rubber.gain, walker.grounded ? Math.min(1, cv / 9) * A.rubber : 0, 0.08); set(this.rubberTone.frequency, 500 + cv * 90, 0.1);
+    set(this.whine.gain, two === 2 ? Math.min(1, cv / 3) * (0.35 + walker.cycle.effort * 0.65) * A.whine : 0, 0.06); set(this.whineTone.frequency, 150 + cv * 92, 0.05);
+    const pawl = Math.floor(walker.cycle.rolled / 0.085);
+    if (two === 1 && pawl !== this.pawl && walker.cycle.effort < 0.15 && cv > 0.8 && now > this.pawlAt) { this.pawlAt = now + 0.018; this.tick(ctx, A.pawl, 3600, 0.012); }
+    this.pawl = pawl;
+    if (two && walker.ring && !this.rung) for (const t of [0, 0.13]) { this.note(ctx, t, 2093, 0.9, A.bell); this.note(ctx, t, 5274, 0.5, A.bell * 0.35); }
+    this.rung = walker.ring;
     const s = Math.floor(walker.gait / Math.PI);
-    if (sim.onFoot && s !== this.stepped && walker.grounded && walker.speed > 0.4) this.tick(ctx, A.step * (0.45 + Math.min(1, walker.speed / 5)), 900 + Math.random() * 500, 0.06);
+    if (sim.onFoot && !walker.mount && s !== this.stepped && walker.grounded && walker.speed > 0.4) this.tick(ctx, A.step * (0.45 + Math.min(1, walker.speed / 5)), 900 + Math.random() * 500, 0.06);
     this.stepped = s;
     if ((this.bird -= dt) < 0 && sim.model.kind === 'city') {
       this.bird = 0.6 + Math.random() * 5;
       if (clock.night < 0.3 && !this.paused) this.sing(ctx, A.birds * cabin * (0.3 + Math.random() * 0.7));
     }
   }
+  private pawl = 0; private pawlAt = 0; private rung = false;
+  private rubber!: GainNode; private rubberTone!: BiquadFilterNode; private whine!: GainNode; private whineTone!: OscillatorNode;
   private lastHorn = -1;
   private readonly friendHorn = new Float64Array(CONFIG.online.most);
   private wailAt = 0;

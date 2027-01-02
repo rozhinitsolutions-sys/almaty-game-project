@@ -110,7 +110,7 @@ export class Hud {
   }
 
   /** Пешком подсказки и приборы другие. */
-  mode(mode: Mode): void { document.body.dataset.mode = mode === 'foot' ? 'walk' : mode === 'car' ? 'drive' : mode; this.hints.classList.remove('gone'); this.shownSpeed = this.shownRpm = -1; this.rpm.classList.remove('hot'); }
+  mode(mode: Mode, cycling = false): void { document.body.dataset.mode = mode === 'foot' ? (cycling ? 'bike' : 'walk') : mode === 'car' ? 'drive' : mode; this.hints.classList.remove('gone'); this.shownSpeed = this.shownRpm = -1; this.rpm.classList.remove('hot'); }
   hideHints(): void { this.hints.classList.add('gone'); }
 
   /** Что сделает E прямо сейчас. Пустая строка убирает подсказку. */

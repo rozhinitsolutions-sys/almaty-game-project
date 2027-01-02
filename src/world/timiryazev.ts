@@ -16,7 +16,7 @@ const TAU = Math.PI * 2, CREAM: Rgb = [0.89, 0.85, 0.76], SHELL: Rgb = [0.86, 0.
 const BLUE: Rgb = [0.26, 0.4, 0.54], DOME: Rgb = [0.12, 0.47, 0.68], TURQUOISE: Rgb = [0.2, 0.62, 0.64], GOLD: Rgb = [0.95, 0.72, 0.3], ALU: Rgb = [0.8, 0.82, 0.84], WOOD: Rgb = [0.66, 0.48, 0.32], DARK: Rgb = [0.2, 0.21, 0.23], WATER: Rgb = [0.2, 0.34, 0.36];
 
 /** Купол с рёбрами: поясок, мозаичная чаша, шпиль. */
-function cupola(m: Modeller, u: number, v: number, r: number, y: number, col: Rgb, seg: number): void {
+export function cupola(m: Modeller, u: number, v: number, r: number, y: number, col: Rgb, seg: number): void {
   const n = 8, line: P2[] = Array.from({ length: n + 1 }, (_, i) => { const t = (i / n) * (Math.PI / 2); return [Math.max(0.01, r * Math.cos(t) ** 0.85), y + 0.5 + r * 0.92 * Math.sin(t)] as const; });
   m.lathe(u, v, [[r + 0.35, y - 0.4], [r + 0.35, y + 0.5], [r, y + 0.5]], WHITE, K.plain, seg); m.lathe(u, v, line, col, K.panels, seg, seg);
   const top = y + 0.5 + r * 0.92; m.lathe(u, v, [[r * 0.07 + 0.05, top - 0.2], [r * 0.05 + 0.04, top + r * 0.16], [0.01, top + r * 0.3 + 0.4]], GOLD, K.gold, 10);

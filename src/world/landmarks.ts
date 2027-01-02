@@ -1,7 +1,9 @@
 import { buildPark, type Park } from './kokTobe';
 import { abai, akimat, government, independence, LIFT, opera, palace } from './squares';
 import { Cableway, GONDOLA, SUMMIT } from './cableway';
+import { buildAvenues } from './avenues';
 import { buildCivic } from './civic';
+import { onion } from './onion';
 import { buildTimiryazev } from './timiryazev';
 import { buildMalls } from './malls';
 import { buildTowers } from './towers';
@@ -55,18 +57,6 @@ function hotel(): Modeller {
   m.box(44, 4, 8, 72, 7, 7.8, WHITE, K.plain, 3, 3, WHITE, false);
   m.sign('КАЗАХСТАН', 41.2, 6.1, 8, 22, 2.4, Math.PI / 2, '#f5d9a0');
   return m;
-}
-
-/** Луковица: барабан, шар с заострённым верхом, крест. */
-function onion(m: Modeller, u: number, v: number, y: number, r: number, h: number, drum: number, seg = 24): void {
-  const wall: Rgb = [0.93, 0.8, 0.5];
-  m.lathe(u, v, [[r * 0.8, y], [r * 0.8, y + drum]], wall, K.arches, seg, Math.max(6, Math.round(r * 2)));
-  m.lathe(u, v, [[r * 0.8, y + drum - 0.5], [r * 0.93, y + drum - 0.2], [r * 0.93, y + drum + 0.1], [r * 0.82, y + drum + 0.2]], WHITE, K.plain, seg);
-  const Y = y + drum, line: P2[] = [[0.82, 0], [0.97, 0.13], [1, 0.26], [0.95, 0.42], [0.8, 0.57], [0.56, 0.71], [0.31, 0.83], [0.14, 0.93], [0.06, 1]].map(([a, b]) => [a! * r, Y + b! * h] as const);
-  m.lathe(u, v, line, [0.16, 0.42, 0.5], K.scales, seg, Math.max(8, Math.round(r * 3)));
-  const c = Math.max(0.09, r * 0.028), t = Y + h, k = Math.max(1.4, r * 0.42);
-  m.lathe(u, v, [[0.02, t - 0.2], [r * 0.09, t + r * 0.06], [0.02, t + r * 0.16]], GOLD, K.gold, 10);
-  m.beam([u, t, v], [u, t + k, v], c * 1.6, GOLD, K.gold); m.beam([u - k * 0.3, t + k * 0.62, v], [u + k * 0.3, t + k * 0.62, v], c * 1.5, GOLD, K.gold); m.beam([u - k * 0.16, t + k * 0.8, v], [u + k * 0.16, t + k * 0.8, v], c * 1.3, GOLD, K.gold); m.beam([u - k * 0.18, t + k * 0.28, v], [u + k * 0.18, t + k * 0.4, v], c * 1.3, GOLD, K.gold);
 }
 
 /** Вознесенский собор: деревянный, жёлтый с белым, пёстрые чешуйчатые купола. */
@@ -243,5 +233,5 @@ export interface LandmarkSet { list: Landmark[]; way: Cableway; /** Все ка�
 export function buildLandmarks(ground: (x: number, z: number) => number, rinkYaw = 0.68, rinkY?: number): LandmarkSet {
   const way = new Cableway(ground), ways = [way, new Cableway(ground, GONDOLA), new Cableway(ground, SUMMIT)], raise = (name: string, model: Modeller, far: number, up: number): Landmark => ({ name, model, far, base: ground(model.x, model.z) + up }), one = (name: string, model: Modeller, far: number, base = ground(model.x, model.z)): Landmark => ({ name, model, far, base });
   const park = buildPark(ground);
-  return { way, ways, park, list: [...park.parts.map((q) => one(q.name, q.model, q.far)), one('телебашня', tower(), 16000), one('гостиница «Казахстан»', hotel(), 6000), one('Вознесенский собор', cathedral(), 3000), one('ЦУМ', store(), 2500), one('акимат', akimat(), 4000), raise('Дворец Республики', palace(), 3000, LIFT.palace), raise('театр оперы и балета', opera(), 2500, LIFT.opera), raise('Дом правительства', government(), 3000, LIFT.government), raise('монумент Независимости', independence(ground), 2500, LIFT.step), one('памятник Абаю', abai(), 1500), one('каток Медеу', rink(rinkYaw), 3500, rinkY), one('лестница на плотину', stairs(ground), 2000), one('смотровая', view(ground), 2500), one('автосалон', shop(), 900), ...[...buildTowers(ground), ...buildMalls(ground), ...buildCivic(ground), ...buildTimiryazev(ground)].map((t) => one(t.name, t.model, t.far)), ...ways.flatMap((w) => cable(w, ground))] };
+  return { way, ways, park, list: [...park.parts.map((q) => one(q.name, q.model, q.far)), one('телебашня', tower(), 16000), one('гостиница «Казахстан»', hotel(), 6000), one('Вознесенский собор', cathedral(), 3000), one('ЦУМ', store(), 2500), one('акимат', akimat(), 4000), raise('Дворец Республики', palace(), 3000, LIFT.palace), raise('театр оперы и балета', opera(), 2500, LIFT.opera), raise('Дом правительства', government(), 3000, LIFT.government), raise('монумент Независимости', independence(ground), 2500, LIFT.step), one('памятник Абаю', abai(), 1500), one('каток Медеу', rink(rinkYaw), 3500, rinkY), one('лестница на плотину', stairs(ground), 2000), one('смотровая', view(ground), 2500), one('автосалон', shop(), 900), ...[...buildTowers(ground), ...buildMalls(ground), ...buildCivic(ground), ...buildTimiryazev(ground), ...buildAvenues(ground)].map((t) => one(t.name, t.model, t.far)), ...ways.flatMap((w) => cable(w, ground))] };
 }

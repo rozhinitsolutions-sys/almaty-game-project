@@ -35,6 +35,8 @@ export interface FriendState {
   best: number;
   /** Едет пассажиром: когда вошёл в игру водитель (его j) и место. 0 — не едет. */
   host: number; seat: number;
+  /** Пешком едет на велосипеде (1) или самокате (2). */
+  ride?: number;
   hours: number; rain: number;
   /** Общая гонка: где в ней этот игрок. */
   race: RallyInfo | null;
@@ -70,7 +72,7 @@ export function parseState(raw: unknown): FriendState | null {
   if (car === null) return null;
   return {
     t: r.t, j: num(r.j, 0, 1e14, 1e14), name: cleanName(r.n), woman: r.h === 1, wear: cleanWear(r.h === 1 ? 'woman' : 'man', r.e), mode, car, paint: Math.floor(num(r.p, 0, 0xffffff, 0x777777)), flags: Math.floor(num(r.f, 0, 63, 0)), pose, body,
-    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y), notes: parseNotes(r.a), mission: r.i === undefined ? null : parseMission(r.i, r.o), call: parseCall(r.g),
+    said: Math.floor(num(r.s, 0, 1e9, 0)), phrase: Math.floor(num(r.q, 0, O.phrases.length - 1, 0)), best: num(r.l, 0, 3600, 0), host: mode === FOOT ? num(r.u, 0, 1e14, 0) : 0, seat: Math.floor(num(r.d, 0, 2, 0)), ride: mode === FOOT ? Math.floor(num(r.z, 0, 2, 0)) : 0, hours: num(r.w, 0, 24, 12), rain: num(r.r, 0, 1, 0), race: r.x === undefined ? null : parseRally(r.x, r.y), notes: parseNotes(r.a), mission: r.i === undefined ? null : parseMission(r.i, r.o), call: parseCall(r.g),
   };
 }
 const short = (a: Float32Array, from: number): number[] => Array.from(a, (v, i) => Math.round(v * (i >= from && i < from + 4 ? 1e4 : 100)) / (i >= from && i < from + 4 ? 1e4 : 100));
@@ -79,6 +81,7 @@ export function packState(s: FriendState): Record<string, unknown> {
   const out: Record<string, unknown> = { v: VERSION, t: Math.round(s.t), j: s.j, n: s.name, h: s.woman ? 1 : 0, m: s.mode, c: s.car, p: s.paint, f: s.flags, k: short(s.pose, 3), s: s.said, q: s.phrase, l: Math.round(s.best * 100) / 100, w: Math.round(s.hours * 1000) / 1000, r: Math.round(s.rain * 100) / 100 };
   if (s.wear) out.e = s.wear;
   if (s.host) { out.u = s.host; out.d = s.seat; }
+  if (s.ride) out.z = s.ride;
   if (s.race) Object.assign(out, packRally(s.race));
   if (s.mission) Object.assign(out, packMission(s.mission));
   if (s.call) out.g = packCall(s.call);

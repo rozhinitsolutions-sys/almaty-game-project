@@ -2,11 +2,15 @@ import * as THREE from 'three/webgpu';
 import { snowed, snowOn } from './seasons';
 import { attribute, float, mix, normalWorld, positionLocal, smoothstep, step, texture, varying, vec2, vec3 } from 'three/tsl';
 import { CONFIG } from '../config';
-import type { City } from '../world/city';
+import type { Fallen, Felled } from '../sim/felled';
+import { City } from '../world/city';
 import { FENCE, INST, TILE } from '../world/format';
 import { FENCE_OUT, THING_STRIDE } from '../world/tile';
 import { box, merge, tint } from './geometry';
-import { bounce, lampLight, openSky, type V3 } from './light';
+import { bounce, lampLight, openSky, U, type V3 } from './light';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cycleMaterial, standing } from './cycles';
+import { fallenMatrix } from './fallen';
 
 const pole = (r0: number, r1: number, h: number, x: number, y: number, z: number, hex: number, seg = 10) => tint(new THREE.CylinderGeometry(r1, r0, h, seg).translate(x, y + h / 2, z), hex);
 const rod = (a: readonly [number, number, number], b: readonly [number, number, number], r: number, hex: number, seg = 6) => {
@@ -86,6 +90,35 @@ export function instances(g: THREE.BufferGeometry, m: THREE.Material, max: numbe
   return mesh;
 }
 
+/** Дуги для велосипедов: три перевёрнутые буквы П на общей раме. */
+const rack = () => { const p: THREE.BufferGeometry[] = [box(1.8, 0.03, 0.06, 0, 0.015, -0.12, STEEL), box(1.8, 0.03, 0.06, 0, 0.015, 0.12, STEEL)]; for (const x of [-0.75, -0.25, 0.25, 0.75]) p.push(rod([x, 0, -0.3], [x, 0.62, -0.3], 0.022, ZINC), rod([x, 0, 0.3], [x, 0.62, 0.3], 0.022, ZINC), rod([x, 0.62, -0.3], [x, 0.78, -0.16], 0.022, ZINC), rod([x, 0.62, 0.3], [x, 0.78, 0.16], 0.022, ZINC), rod([x, 0.78, -0.16], [x, 0.78, 0.16], 0.022, ZINC)); return merge(p); };
+/** Каменная клумба с землёй и тремя рядами цветов. */
+const planter = () => {
+  const p: THREE.BufferGeometry[] = [], R = 0.74, wallHex = 0x9a958b; for (const [x, z, w, d] of [[0, R - 0.06, R * 2, 0.12], [0, -R + 0.06, R * 2, 0.12], [R - 0.06, 0, 0.12, R * 2 - 0.24], [-R + 0.06, 0, 0.12, R * 2 - 0.24]] as const) p.push(box(w, 0.55, d, x, 0.28, z, wallHex), box(w + 0.03, 0.05, d + 0.03, x, 0.57, z, 0x85817a));
+  p.push(box(1.25, 0.04, 1.25, 0, 0.5, 0, 0x2e241b)); let q = 5; const rnd = () => ((q = (q * 16807) % 2147483647) / 2147483647), tones = [0xc42a2a, 0xe0a21c, 0xd9d3c4, 0xa83262];
+  for (let i = 0; i < 26; i++) {
+    const r = 0.52 * Math.sqrt(rnd()), a = rnd() * 6.28, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 0.16 + rnd() * 0.14, turn = rnd() * 3;
+    for (let k = 0; k < 2; k++) p.push(tint(new THREE.ConeGeometry(0.075, h, 4, 1, true).rotateX(0.35 * (k ? 1 : -1)).rotateY(turn + k).translate(x, 0.52 + h / 2, z), k ? 0x2f5b22 : 0x3f6f2a)); p.push(tint(new THREE.IcosahedronGeometry(0.05 + rnd() * 0.02, 0).scale(1, 0.6, 1).translate(x, 0.54 + h, z), tones[i % 4]!));
+  }
+  return merge(p);
+};
+/** Стенд: рама на ноге; светящиеся стороны рисует отдельный материал. */
+const poster = () => merge([box(0.5, 0.06, 0.26, 0, 0.03, 0, 0x2b2f31), box(0.16, 0.62, 0.1, 0, 0.32, 0, 0x2b2f31), box(1.3, 1.95, 0.15, 0, 1.6, 0, 0x2b2f31), box(1.34, 0.06, 0.19, 0, 2.6, 0, 0x3a4043)]);
+/** Две стороны стенда со своими плакатами: вымышленные, про сам город. */
+function posterFaces(): THREE.BufferGeometry { const a = new THREE.PlaneGeometry(1.16, 1.76).translate(0, 1.6, 0.079), b = new THREE.PlaneGeometry(1.16, 1.76).rotateY(Math.PI).translate(0, 1.6, -0.079); for (const [g, k] of [[a, 0], [b, 1]] as const) { const u = g.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < u.count; i++) u.setX(i, (u.getX(i) + k) / 2); } return mergeGeometries([a, b])!; }
+function posterMap(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 768; const g = c.getContext('2d')!, font = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
+  // Плакат парка: вечерние горы и колесо обозрения.
+  const sky = g.createLinearGradient(0, 0, 0, 768); sky.addColorStop(0, '#1d3247'); sky.addColorStop(0.55, '#c77b55'); sky.addColorStop(1, '#efc483'); g.fillStyle = sky; g.fillRect(0, 0, 512, 768);
+  const peaks = (y: number, k: number, col: string) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, 768); for (let x = 0; x <= 512; x += 32) g.lineTo(x, y - Math.abs(Math.sin(x * 0.013 + k) * 120 + Math.sin(x * 0.041 + k * 2) * 40)); g.lineTo(512, 768); g.fill(); }; peaks(520, 1, '#5b5564'); peaks(600, 2.4, '#3b3a47'); peaks(690, 4, '#22252c');
+  g.strokeStyle = '#f4ead6'; g.lineWidth = 5; g.beginPath(); g.arc(350, 480, 92, 0, 7); g.stroke(); g.lineWidth = 2.5; for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; g.beginPath(); g.moveTo(350, 480); g.lineTo(350 + Math.cos(a) * 92, 480 + Math.sin(a) * 92); g.stroke(); g.fillStyle = '#f0c463'; g.fillRect(343 + Math.cos(a) * 94, 474 + Math.sin(a) * 94, 14, 14); } g.lineWidth = 7; g.beginPath(); g.moveTo(350, 480); g.lineTo(305, 640); g.moveTo(350, 480); g.lineTo(395, 640); g.stroke();
+  g.fillStyle = '#fff6e4'; g.font = `700 62px ${font}`; g.fillText('Вечер', 40, 104); g.fillText('на Кок-Тобе', 40, 172); g.font = `500 27px ${font}`; g.fillText('Колесо открыто до полуночи', 40, 222);
+  // Плакат заезда: серпантин сверху.
+  g.fillStyle = '#e9e4d8'; g.fillRect(512, 0, 512, 768); g.fillStyle = '#b23a2a'; g.fillRect(512, 560, 512, 208); g.lineCap = 'round'; for (const [w, col] of [[62, '#2b2e31'], [4, '#f2efe6']] as const) { g.strokeStyle = col; g.lineWidth = w; if (w < 9) g.setLineDash([22, 18]); g.beginPath(); g.moveTo(560, 540); g.bezierCurveTo(900, 560, 1010, 430, 820, 400); g.bezierCurveTo(600, 370, 560, 270, 760, 270); g.bezierCurveTo(930, 270, 960, 190, 850, 150); g.stroke(); } g.setLineDash([]);
+  g.fillStyle = '#fff6e4'; g.font = `700 58px ${font}`; g.fillText('Серпантин', 552, 640); g.font = `500 29px ${font}`; g.fillText('Заезды на Медеу каждый день', 552, 694);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+
 interface Pool { mesh: THREE.InstancedMesh; n: number; range: number }
 
 /** Фонари, лавки, остановки, заборы: общие пулы. Состав пересчитывается, когда игрок проехал несколько метров. */
@@ -96,10 +129,13 @@ export class CityThings {
   private readonly all: Pool[] = [];
   private readonly m = new THREE.Matrix4();
 
+  /** Где в пулах сбитые предметы: пока падают, меняются только их матрицы. */
+  private readonly fallen: { f: Fallen; pools: Pool[]; n: number[] }[] = [];
+
   constructor(noise: THREE.Texture) {
     const mat = propMaterial(noise);
-    const pool = (g: THREE.BufferGeometry, max: number, range: number): Pool => {
-      const mesh = instances(g, mat, max), p = { mesh, n: 0, range };
+    const pool = (g: THREE.BufferGeometry, max: number, range: number, own: THREE.Material = mat, cast = true): Pool => {
+      const mesh = instances(g, own, max, cast), p = { mesh, n: 0, range };
       this.group.add(mesh);
       this.all.push(p);
       return p;
@@ -109,24 +145,45 @@ export class CityThings {
     this.items[INST.bin] = pool(bin(), 400, 90);
     this.items[INST.bollard] = pool(bollard(), 400, 110);
     this.items[INST.busstop] = pool(busstop(), 80, 320);
+    this.items[INST.rack] = pool(rack(), 120, 90);
+    this.items[INST.planter] = pool(planter(), 120, 130);
+    this.items[INST.poster] = pool(poster(), 90, 240);
+    const lit = new THREE.MeshStandardNodeMaterial({ roughness: 0.25, metalness: 0 }), map = texture(posterMap()); lit.colorNode = map.rgb.mul(0.8); lit.emissiveNode = map.rgb.mul(mix(float(0.12), float(1.5), U.night));
+    this.faces = pool(posterFaces(), 90, 240, lit, false);
+    this.items[INST.bikes] = pool(standing(1), 60, 70, cycleMaterial(noise, vec3(0.02, 0.2, 0.22) as unknown as V3, float(0) as never));
+    this.items[INST.scooters] = pool(standing(2), 60, 70, cycleMaterial(noise, vec3(0.42, 0.5, 0.05) as unknown as V3, float(0) as never));
     this.fences[FENCE.grid] = pool(grid(), 1500, 130);
     this.fences[FENCE.wall] = pool(wall(), 1400, 240);
     this.fences[FENCE.hoarding] = pool(hoarding(), 1500, CONFIG.city.load);
     this.fences[FENCE.rail] = pool(rail(), 900, 170);
   }
 
-  refresh(city: City, x: number, z: number): void {
+  private readonly faces: Pool;
+  /** Двигает то, что ещё падает. */
+  sway(): void {
+    for (const { f, pools, n } of this.fallen) {
+      if (f.still) continue;
+      fallenMatrix(f, this.m);
+      pools.forEach((p, i) => { p.mesh.setMatrixAt(n[i]!, this.m); const b = p.mesh.instanceMatrix; b.addUpdateRange(n[i]! * 16, 16); b.needsUpdate = true; });
+    }
+  }
+
+  refresh(city: City, x: number, z: number, felled: Felled | null = null): void {
+    this.fallen.length = 0;
     for (const p of this.all) p.n = 0;
     const e = this.m.elements;
     for (const { mesh: t } of city.tiles.values()) {
-      const ox = t.tx * TILE, oz = t.tz * TILE, a = t.things;
+      const ox = t.tx * TILE, oz = t.tz * TILE, a = t.things, key = City.key(t.tx, t.tz), some = (felled?.list.length ?? 0) > 0;
       for (let i = 0; i < a.length; i += THING_STRIDE) {
-        const px = a[i + 1]! + ox, pz = a[i + 3]! + oz, p = this.items[a[i]!];
+        const px = a[i + 1]! + ox, pz = a[i + 3]! + oz, p = this.items[a[i]!], twin = a[i] === INST.poster ? this.faces : null;
         if (!p || Math.hypot(px - x, pz - z) > p.range || p.n >= p.mesh.instanceMatrix.count) continue;
         const yaw = a[i + 4]!, c = Math.cos(yaw), n = Math.sin(yaw);
         e[0] = c; e[1] = 0; e[2] = -n; e[4] = 0; e[5] = 1; e[6] = 0; e[8] = n; e[9] = 0; e[10] = c;
         e[12] = px; e[13] = a[i + 2]!; e[14] = pz;
-        p.mesh.setMatrixAt(p.n++, this.m);
+        const id = some ? key * 8192 + i / THING_STRIDE : 0, down = some ? felled!.list.find((f) => f.id === id) : undefined;
+        if (down) { fallenMatrix(down, this.m); this.fallen.push({ f: down, pools: twin ? [p, twin] : [p], n: twin ? [p.n, twin.n] : [p.n] }); }
+        p.mesh.setMatrixAt(p.n++, this.m); if (twin) twin.mesh.setMatrixAt(twin.n++, this.m);
+        e[3] = e[7] = e[11] = 0; e[15] = 1;
       }
       const f = t.fences;
       for (let i = 0; i < f.length; i += FENCE_OUT) {

@@ -1,4 +1,5 @@
 import { BONES, PARENT } from '../world/bones';
+import { BIKE, KICK, turned } from '../world/cycleShape';
 import { clamp, lerp } from '../world/math';
 
 /** Градусы по циклу шага, начиная с касания пяткой: бедро, колено, стопа. По данным анализа походки, бедро и колено подогнаны так, чтобы опорная стопа не скользила: длину шага даёт stepOf в world/gait.ts. */
@@ -40,12 +41,16 @@ export interface Stance {
   /** Камера в глазах: голову не рисуем. */
   headless: boolean;
   sky: SkyStance | null;
+  /** Едет на велосипеде или самокате. */
+  mount: Mounted | null;
   /** Прежняя поза, матрицы костей в мире: из неё тело плавно переходит в новую, turn 0..1. */
   from: Float32Array | null; turn: number;
 }
 /** В воздухе: open 0 падает, 1 висит под куполом; dive вниз головой; brake затянутые клеванты; наклоны в радианах. */
 export interface SkyStance { open: number; dive: number; bank: number; swing: number; brake: number }
-export const emptyStance = (): Stance => ({ x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, talk: 0, push: 0, bank: 0, time: 0, seed: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
+/** Велосипед (1) или самокат (2): матрица рамы 3×4, начало на земле между колёсами, +z вперёд, +x влево. gait — угол шатуна. */
+export interface Mounted { kind: number; m: Float32Array; /** Поворот руля, рад. */ steer: number; /** 0..1: нога на земле. */ rest: number; /** 0..1: стоит на педалях. */ up: number }
+export const emptyStance = (): Stance => ({ mount: null, x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, fallYaw: 0, air: 0, look: 0, talk: 0, push: 0, bank: 0, time: 0, seed: 0, umbrella: 0, seat: null, hands: 0, steer: 0, grip: null, headless: false, sky: null, from: null, turn: 1 });
 
 const N = BONES.length;
 /** Матрицы 3×4 костей в мировых координатах. Точки позы покоя переводятся сразу в мир. */
@@ -146,16 +151,62 @@ function aim(b: number, from: number, j: readonly number[], to: readonly number[
   for (let i = 0; i < 3; i++) { const u = M[p + i]!, v = M[p + 4 + i]!, w = M[p + 8 + i]!; M[o + i] = r0 * u + r1 * v + r2 * w; M[o + 4 + i] = r3 * u + r4 * v + r5 * w; M[o + 8 + i] = r6 * u + r7 * v + r8 * w; }
   for (let i = 0; i < 3; i++) { const q = o + i * 4; M[q + 3] = (i === 0 ? x : i === 1 ? y : z) - M[q]! * j[0]! - M[q + 1]! * j[1]! - M[q + 2]! * j[2]!; }
 }
-/** Рука тянется к точке: локоть опущен и чуть в сторону. seat — оси сиденья. */
-function reach(arm: number, elbow: number, hand: number, a: readonly number[], e: readonly number[], h: readonly number[], grip: Float32Array, g: number, side: number, seat: Float32Array): void {
-  const up = PARENT[arm]!, p = up * 12;
+/**
+ * Конечность из двух костей тянется концом к точке (tx, ty, tz): плечо — локоть — кисть или бедро — колено — стопа.
+ * seat — оси опоры, сгиб уходит в сторону (pu, pv, pw) по этим осям.
+ */
+function limb(one: number, two: number, a: readonly number[], e: readonly number[], h: readonly number[], tx: number, ty: number, tz: number, seat: Float32Array, pu: number, pv: number, pw: number): void {
+  const up = PARENT[one]!, p = up * 12;
   spot(p, a, A3); spot(p, e, B3); const l1 = Math.hypot(B3[0]! - A3[0]!, B3[1]! - A3[1]!, B3[2]! - A3[2]!), size = Math.hypot(M[p]!, M[p + 4]!, M[p + 8]!), l2 = Math.hypot(h[0]! - e[0]!, h[1]! - e[1]!, h[2]! - e[2]!) * size;
-  let dx = grip[g]! - A3[0]!, dy = grip[g + 1]! - A3[1]!, dz = grip[g + 2]! - A3[2]!; const full = Math.hypot(dx, dy, dz) || 1, d = Math.min(full, (l1 + l2) * 0.995); dx /= full; dy /= full; dz /= full;
+  let dx = tx - A3[0]!, dy = ty - A3[1]!, dz = tz - A3[2]!; const full = Math.hypot(dx, dy, dz) || 1, d = Math.min(full, (l1 + l2) * 0.995); dx /= full; dy /= full; dz /= full;
   const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-  // Вбок и вниз по осям сиденья, поперёк линии плечо — кисть.
-  let px = seat[0]! * side * 0.55 - seat[1]!, py = seat[4]! * side * 0.55 - seat[5]!, pz = seat[8]! * side * 0.55 - seat[9]!; const t = px * dx + py * dy + pz * dz; px -= dx * t; py -= dy * t; pz -= dz * t; const pl = Math.hypot(px, py, pz) || 1;
+  // Сгиб поперёк линии от начала к концу.
+  let px = seat[0]! * pu + seat[1]! * pv + seat[2]! * pw, py = seat[4]! * pu + seat[5]! * pv + seat[6]! * pw, pz = seat[8]! * pu + seat[9]! * pv + seat[10]! * pw; const t = px * dx + py * dy + pz * dz; px -= dx * t; py -= dy * t; pz -= dz * t; const pl = Math.hypot(px, py, pz) || 1;
   const ex = dx * along + (px / pl) * off, ey = dy * along + (py / pl) * off, ez = dz * along + (pz / pl) * off;
-  aim(arm, up, a, e, ex, ey, ez); aim(elbow, arm, e, h, dx * d - ex, dy * d - ey, dz * d - ez); bone(hand, h, euler(0, 0, 0));
+  aim(one, up, a, e, ex, ey, ez); aim(two, one, e, h, dx * d - ex, dy * d - ey, dz * d - ez);
+}
+/** Рука тянется к точке: локоть опущен и чуть в сторону. */
+function reach(arm: number, elbow: number, hand: number, a: readonly number[], e: readonly number[], h: readonly number[], grip: Float32Array, g: number, side: number, seat: Float32Array): void {
+  limb(arm, elbow, a, e, h, grip[g]!, grip[g + 1]!, grip[g + 2]!, seat, side * 0.55, -1, 0); bone(hand, h, euler(0, 0, 0));
+}
+
+const P3 = new Float64Array(3), Q2 = { x: 0, z: 0 };
+/** Точка рамы в мире. */
+const onFrame = (m: Float32Array, x: number, y: number, z: number): void => { for (let r = 0; r < 3; r++) P3[r] = m[r * 4]! * x + m[r * 4 + 1]! * y + m[r * 4 + 2]! * z + m[r * 4 + 3]!; };
+/** Стопа держится рамы, а не голени: наклон tilt носком вниз, разворот out наружу. */
+function level(foot: number, j: readonly number[], m: Float32Array, k: number, tilt: number, out: number): void {
+  const o = foot * 12, q = PARENT[foot]! * 12, R = euler(tilt, out, 0);
+  spot(q, j, W3); const x = W3[0]!, y = W3[1]!, z = W3[2]!;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) M[o + r * 4 + c] = (m[r * 4]! * R[c]! + m[r * 4 + 1]! * R[3 + c]! + m[r * 4 + 2]! * R[6 + c]!) * k;
+  for (let i = 0; i < 3; i++) { const e = o + i * 4; M[e + 3] = (i === 0 ? x : i === 1 ? y : z) - M[e]! * j[0]! - M[e + 1]! * j[1]! - M[e + 2]! * j[2]!; }
+}
+/** На велосипеде ноги идут за педалями, на самокате стоят на деке одна за другой. Остановился — одна нога на земле. */
+function astride(s: Stance, q: Mounted, joints: readonly (readonly number[])[], k: number): void {
+  const J = (i: number) => joints[i]!, { m } = q, bike = q.kind === 1, p = J(0), breathe = Math.sin(s.time * 1.9) * 0.01, work = bike ? Math.sin(s.gait) * 0.03 * (1 - q.rest) : 0;
+  // Таз: на седле, стоя на педалях выше и впереди; на самокате над декой.
+  const hipY = bike ? BIKE.saddle[0] + 0.075 + q.up * 0.1 - q.rest * 0.02 : KICK.deck + (p[1]! - 0.02) * k - 0.055, hipZ = bike ? BIKE.saddle[1] + 0.02 + q.up * 0.26 : -0.17, hipX = bike ? work * 0.35 * (1 + q.up * 2) + q.rest * 0.03 : 0;
+  onFrame(m, hipX, hipY, hipZ);
+  for (let r = 0; r < 3; r++) { const a = m[r * 4]! * k, b = m[r * 4 + 1]! * k, c = m[r * 4 + 2]! * k; root[r * 4] = a; root[r * 4 + 1] = b; root[r * 4 + 2] = c; root[r * 4 + 3] = P3[r]! - a * p[0]! - b * p[1]! - c * p[2]!; }
+  const lean = bike ? 0.2 + q.up * 0.16 : 0.03;
+  bone(0, p, euler(lean, bike ? 0 : -0.16, -work)); bone(1, J(1), euler(bike ? 0.15 : 0.03, bike ? 0 : 0.06, work * 0.7)); bone(2, J(2), euler((bike ? 0.16 : 0.02) + breathe, bike ? 0 : 0.1, work * 0.5));
+  // Голова держится по дороге, а не по наклону спины.
+  bone(3, J(3), euler(bike ? -0.22 : -0.02, s.look * 0.4, 0)); bone(4, J(4), euler(bike ? -0.26 - q.up * 0.16 : -0.03, s.look * 0.6, 0));
+  const grip = bike ? BIKE.grip : KICK.grip, axis = bike ? BIKE.head[1]![1] : KICK.stem[1]![1];
+  for (const [side, arm, elbow, hand, hip, knee, foot] of [[1, 5, 7, 9, 11, 13, 15], [-1, 6, 8, 10, 12, 14, 16]] as const) {
+    turned(side * grip[0], grip[2] - 0.055, axis, q.steer, Q2); onFrame(m, Q2.x, grip[1] + 0.03, Q2.z);
+    bone(arm, J(arm), euler(0, 0, 0)); limb(arm, elbow, J(arm), J(elbow), J(hand), P3[0]!, P3[1]!, P3[2]!, m, side * (bike ? 0.55 : 0.5), -1, bike ? -0.25 : -0.5); bone(hand, J(hand), euler(0, 0, 0));
+    const down = side > 0 ? q.rest : 0, y0 = J(foot)[1]! * k;
+    let x = side * 0.035, y: number, z: number, tilt = 0, out = 0;
+    if (bike) {
+      // Педаль под подушечкой стопы: лодыжка выше и позади. В верхней точке носок чуть опущен.
+      const a = s.gait + (side > 0 ? 0 : Math.PI), c = Math.cos(a), n = Math.sin(a); tilt = 0.16 - c * 0.12 + n * 0.1;
+      x = side * (BIKE.foot + 0.005); y = BIKE.bottom[0] + c * BIKE.crank + y0 + 0.02 + tilt * 0.12; z = BIKE.bottom[1] + n * BIKE.crank - 0.115;
+    } else { y = KICK.deck + y0; z = side > 0 ? 0.13 : -0.17; out = side > 0 ? 0.1 : -0.5; }
+    // Опорная нога: в сторону и на землю.
+    x = lerp(x, side * 0.3, down); y = lerp(y, y0 + 0.015, down); z = lerp(z, bike ? -0.06 : -0.02, down); tilt *= 1 - down; out = lerp(out, side * 0.18, down);
+    onFrame(m, x, y, z); limb(hip, knee, J(hip), J(knee), J(foot), P3[0]!, P3[1]!, P3[2]!, m, side * (bike ? 0.12 : 0.1), 0, 1); level(foot, J(foot), m, k, tilt, out);
+  }
+  face(s, joints);
 }
 
 /** Падает плашмя с раскинутыми руками или висит в подвеске, держа клеванты. */
@@ -194,6 +245,7 @@ export function pose(s: Stance, joints: readonly (readonly number[])[], scale: n
 function stand(s: Stance, joints: readonly (readonly number[])[], scale: number): void {
   if (s.seat) { sit(s, joints, scale); return; }
   if (s.sky) { sky(s, joints, scale); return; }
+  if (s.mount) { astride(s, s.mount, joints, scale); return; }
   const J = (i: number) => joints[i]!;
   const run = clamp((s.speed - 2.2) / 1.6, 0, 1), go = clamp(s.speed / 0.5, 0, 1), idle = 1 - go, lie = clamp(s.fall, 0, 1), air = s.air * (1 - lie);
   const amp = go * lerp(clamp(0.66 + s.speed * 0.29, 0.66, 1.2), 1, run) * (1 - lie);

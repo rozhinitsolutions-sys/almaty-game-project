@@ -345,6 +345,44 @@ function build(tiles: Rect, flags: { net: boolean; svg: boolean }): BlockResult 
     const f = toStreet(p[0], p[1], 25);
     add(def[0], p[0], p[1], f ? f.yaw : rnd() * 6.28);
   }
+  const k5 = (v: number) => Math.floor(v / 5), lampGrid = lamps.length ? lamps : [], used: Pt[] = [];
+  /** Есть ли тут место: ни дерева, ни фонаря, ни арыка, ни другого предмета ближе r. */
+  const roomy = (x: number, z: number, r: number): boolean => {
+    if (!inside(x, z) || roadRegion.inside(x, z) || roadRegion.nearest(x, z, 0.5) || driveRegion.inside(x, z) || homeRegion.inside(x, z) || homeRegion.nearest(x, z, r * 0.7) || wetRegion.inside(x, z) || wetRegion.nearest(x, z, 0.4) || lakeRegion.inside(x, z) || clear.inside(x, z) || roofed.inside(x, z)) return false;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of treeGrid.get((k5(x) + a + 4096) * 8192 + k5(z) + b + 4096) ?? []) if (Math.hypot(q[0] - x, q[1] - z) < r + 0.4) return false;
+    for (let i = 0; i < lampGrid.length; i += 3) if (Math.hypot(lampGrid[i]! - x, lampGrid[i + 1]! - z) < r + 0.2) return false;
+    return used.every((q) => Math.hypot(q[0] - x, q[1] - z) > r + 1);
+  };
+  /** Ряд машин проката поперёк тротуара: n штук через шаг gap вдоль улицы. */
+  const row = (x: number, z: number, yaw: number, kind: number, n: number, gap: number): void => {
+    const tx = Math.cos(yaw), tz = -Math.sin(yaw);
+    for (let i = 0; i < n; i++) { const o = (i - (n - 1) / 2) * gap; add(kind, x + tx * o, z + tz * o, yaw + 0.55); }
+    used.push([x, z]);
+  };
+  // Прокат и велопарковки из карты.
+  for (const r of infra) {
+    if (r.t !== 'Point' || !/^bicycle_(rental|parking)$/.test(r.class ?? '')) continue;
+    const o = pointOf(r), p = settle(o[0], o[1], 1.4, 0.5, 1.2), f = p && toStreet(p[0], p[1], 40);
+    if (!p || driveRegion.inside(p[0], p[1])) continue;
+    const yaw = f ? f.yaw : 0; if (r.class === 'bicycle_rental') { row(p[0], p[1], yaw, INST.bikes, 5, 0.72); count('прокат'); } else if (roomy(p[0], p[1], 0.9)) { add(INST.rack, p[0], p[1], yaw); used.push(p); count('велопарковки'); }
+  }
+  // Три проспекта: самокаты у перекрёстков, клумбы, стенды и лишние скамьи.
+  for (const s of mains) {
+    if (!/Аль-Фараби|Абая|Достык/.test(s.name ?? '') || s.rank > 2) continue;
+    const len = lineLength(s.line), step = 11;
+    for (let d = 9, i = Math.floor(rnd() * 24); d < len - 8; d += step, i++) for (const side of [1, -1]) {
+      const turn = (i + (side > 0 ? 0 : 11)) % 24, kind = turn === 3 ? INST.scooters : turn === 9 || turn === 21 ? INST.poster : turn % 4 === 1 ? INST.planter : turn === 6 || turn === 14 ? INST.bench : -1;
+      if (kind < 0) continue;
+      const p = along(s.line, d), yaw = Math.atan2(-p.tz * side, p.tx * side), r = kind === INST.scooters ? 1.5 : kind === INST.poster ? 0.9 : 1.1;
+      for (const off of [1.5, 2.3, 3.4, 4.6, 6]) {
+        const o = side * (s.width / 2 + off), x = p.x + p.tz * o, z = p.z - p.tx * o;
+        if (!pavingRegion.inside(x, z) && off < 5 && rnd() < 0.3) continue;
+        if (!roomy(x, z, r)) continue;
+        if (kind === INST.scooters) row(x, z, yaw, kind, 4, 0.5); else { add(kind, x, z, kind === INST.poster ? yaw + Math.PI / 2 : yaw); used.push([x, z]); if (kind === INST.bench) add(INST.bin, x + p.tx * 1.35, z + p.tz * 1.35, yaw); }
+        count(kind === INST.scooters ? 'самокаты' : kind === INST.poster ? 'стенды' : kind === INST.planter ? 'клумбы' : 'скамьи проспектов'); break;
+      }
+    }
+  }
   count('предметы', inst.length);
 
   const fences: number[][] = [];

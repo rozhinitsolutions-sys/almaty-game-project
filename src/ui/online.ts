@@ -143,6 +143,7 @@ export class Online {
     else if (sim.mode === 'cabin') { const { pose: p } = sim.seat; body.fill(0); body[0] = p.x; body[1] = p.y; body[2] = p.z; body[3] = p.yaw; }
     else if (sim.mode === 'ride') { const c = sim.host!.car; body.fill(0); body[0] = c.pos.x; body[1] = c.pos.y; body[2] = c.pos.z; body[3] = c.yaw; }
     else { const w = walker; body[0] = w.pos.x; body[1] = w.pos.y; body[2] = w.pos.z; body[3] = w.yaw; body[4] = w.gait; body[5] = w.speed; body[6] = w.fall; body[7] = w.grounded || w.down > 0 ? 0 : 1; }
+    s.ride = sim.onFoot ? walker.mount : 0;
     s.host = sim.mode === 'ride' ? sim.host!.state.j : 0; s.seat = Math.max(0, sim.pew);
     s.race = sim.rally?.shared ?? null; s.mission = sim.missions?.shared ?? null; s.call = sim.calls?.shared ?? null;
     s.best = sim.race?.best?.time ?? 0; s.hours = 0; s.rain = 0; s.t = 0;

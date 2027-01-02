@@ -5,6 +5,7 @@ import { Simulation } from '../src/sim/simulation';
 import { FENCE, TILE } from '../src/world/format';
 import { BILLBOARDS, METRO, PLANS } from '../src/world/bigPlans';
 import type { City } from '../src/world/city';
+import { buildAvenues } from '../src/world/avenues';
 import { buildCivic } from '../src/world/civic';
 import { buildMalls } from '../src/world/malls';
 import { SQUARE } from '../src/world/squarePlan';
@@ -15,10 +16,10 @@ let city: City;
 beforeAll(async () => { await initPhysics(); city = await loadTestCity(false); }, 60_000);
 
 describe('торговые центры, здания проспектов, метро и щиты', () => {
-  const parts = () => { const g = (x: number, z: number) => city.heightAt(x, z); return [...buildMalls(g), ...buildCivic(g), ...buildTimiryazev(g)]; };
+  const parts = () => { const g = (x: number, z: number) => city.heightAt(x, z); return [...buildMalls(g), ...buildCivic(g), ...buildTimiryazev(g), ...buildAvenues(g)]; };
   it('сетки целые, у каждого здания есть тела', () => {
     const all = parts(), tris = all.reduce((n, p) => n + p.model.idx.length / 3, 0);
-    expect(all.length).toBeGreaterThan(65); expect(tris).toBeLessThan(260_000);
+    expect(all.length).toBeGreaterThan(80); expect(tris).toBeLessThan(260_000);
     for (const { name, model } of all) { expect(model.pos.every(Number.isFinite), name).toBe(true); expect(model.solids.length, name).toBeGreaterThan(0); for (const q of model.solids) expect(Math.min(q.hx, q.hy, q.hz), name).toBeGreaterThan(0); }
   });
   it('ни одно здание не выступает на проезжую часть', () => {

@@ -2,6 +2,7 @@
 import { FOUNTAIN, LETTERS, LEVELS, PARK_IDS, RAILS, WHEEL } from '../src/world/parkPlan.ts';
 import { TOWER_IDS } from '../src/world/towerPlans.ts';
 import { BIG_IDS, BILLBOARDS, METRO, PLANS } from '../src/world/bigPlans.ts';
+import { ART } from '../src/world/artPlan.ts';
 import { SQUARE, squareAt } from '../src/world/squarePlan.ts';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -66,7 +67,7 @@ const squarePaving = (): Paths => { const { a, b, path, long, wide } = SQUARE, w
 /** Где не сажать деревья и не ставить машины: перед входами больших зданий, на террасах и на поле стадиона. */
 export function clearings(): Paths {
   const front = (x: number, z: number, nx: number, nz: number, half: number, deep: number): Path => toPath([[x - nz * half, z + nx * half], [x + nz * half, z - nx * half], [x + nz * half + nx * deep, z - nx * half + nz * deep], [x - nz * half + nx * deep, z + nx * half + nz * deep]]);
-  return union(Object.values(PLANS).flatMap((p) => p.doors.map(([x, z, nx, nz, deep, half]) => front(x - nx, z - nz, nx, nz, half + 3, deep + 1))), grow([toPath([...PLANS.stadium.ring])], 9), [...BILLBOARDS.map((b) => [b[0], b[1], 9] as const), ...METRO.map((m) => [m.x, m.z, 7.5] as const)].map(([x, z, r]) => toPath(Array.from({ length: 12 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, z + Math.sin((i / 6) * Math.PI) * r] as Pt))),
+  return union(Object.values(PLANS).flatMap((p) => p.doors.map(([x, z, nx, nz, deep, half]) => front(x - nx, z - nz, nx, nz, half + 3, deep + 1))), grow([toPath([...PLANS.stadium.ring])], 9), [...BILLBOARDS.map((b) => [b[0], b[1], 9] as const), ...METRO.map((m) => [m.x, m.z, 7.5] as const), ...ART.map((m) => [m.x, m.z, m.r] as const)].map(([x, z, r]) => toPath(Array.from({ length: 12 }, (_, i) => [x + Math.cos((i / 6) * Math.PI) * r, z + Math.sin((i / 6) * Math.PI) * r] as Pt))),
     [front(-2033.5, 2313.1, 0.088, 0.996, 38, 22), front(4.4, 2257, -0.083, -0.997, 32, 16), front(-2087.6, 2500, 0, -1, 13, 13), front(-1341.5, 2392, -0.085, -0.996, 13, 13), ...squarePaving()]);
 }
 const orient = (p: Path, positive: boolean) => (area([p]) > 0 === positive ? p : [...p].reverse());

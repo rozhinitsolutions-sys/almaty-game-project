@@ -24,7 +24,7 @@ const log = (...a: unknown[]) => console.log(`${((Date.now() - t0) / 1000).toFix
 const netOnly = process.argv.includes('--net'), svg = process.argv.includes('--svg');
 const OUT = 'public/data', CACHE = 'node_modules/.cache/almaty-map.bin';
 /** Модели машин и людей лежат рядом с картой, их собирает build-models.ts. */
-const KEEP = /^(sport\.bin|cars|people|trees|props|tex_|land|region).*/;
+const KEEP = /^(track-\w+\.bin|sport\.bin|cars|people|trees|props|tex_|land|region).*/;
 
 // ───────── Куски карты в отдельных потоках ─────────
 const blocks: Rect[] = [];

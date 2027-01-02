@@ -1,5 +1,6 @@
+import { streetPlates } from './plates';
 import { CONFIG } from '../config';
-import { decode16, KERB, PACK, TILE, type AnyArray, type CityIndex, type GraphEdge, type Rect, type Sections } from './format';
+import { INST, decode16, KERB, PACK, TILE, type AnyArray, type CityIndex, type GraphEdge, type Rect, type Sections } from './format';
 import { Houses, type BlockMesh } from './houses';
 import { laneCount, type Net, type NetSignal } from './net';
 import type { Land, Region } from './region';
@@ -8,7 +9,7 @@ import { footPart } from './footbridges';
 import { buildRivers, Lakes, type RiverPart } from './rivers';
 import { buildLandmarks, type LandmarkSet } from './landmarks';
 import type { Gorge, OnRoad } from './gorge';
-import { gridHeight, readGrid, type HeightGrid, type TileMesh } from './tile';
+import { THING_STRIDE, gridHeight, readGrid, type HeightGrid, type TileMesh } from './tile';
 import type { Pose, StaticBox, WorldModel } from './types';
 
 /** Откуда берутся куски карты: в игре Web Worker, в тестах чтение с диска. */
@@ -92,6 +93,9 @@ export class City implements WorldModel {
   readonly start: Pose;
   readonly bounds: Rect;
   readonly signals: readonly NetSignal[];
+  /** Указатели с названиями улиц: строятся при первом обращении. */
+  private signs: ReturnType<typeof streetPlates> | null = null;
+  get plates(): ReturnType<typeof streetPlates> { return (this.signs ??= streetPlates(this.files.index.graph, (x, z) => this.inside(x, z) && !this.onRoad(x, z, 0.5))); }
   /** Меняется при загрузке и выгрузке: подписчики сверяют число. */
   version = 0;
   failed = 0;
@@ -161,6 +165,20 @@ export class City implements WorldModel {
   /** Рельеф без выемок и насыпей развязок. */
   terrainAt(x: number, z: number): number { return gridHeight(this.files.grid, x, z); }
   /** Можно ли сюда приехать: подробная карта или дорога на Медеу. */
+  /** Стоит ли рядом стойка проката: 1 — велосипеды, 2 — самокаты, 0 — ничего. */
+  rental(x: number, z: number, reach: number): 0 | 1 | 2 {
+    let best = reach * reach, kind: 0 | 1 | 2 = 0;
+    for (const t of this.tiles.values()) {
+      const px = x - t.mesh.tx * TILE, pz = z - t.mesh.tz * TILE, a = t.mesh.things;
+      if (px < -5 || pz < -5 || px > TILE + 5 || pz > TILE + 5) continue;
+      for (let i = 0; i < a.length; i += THING_STRIDE) {
+        if (a[i] !== INST.bikes && a[i] !== INST.scooters) continue;
+        const dx = a[i + 1]! - px, dz = a[i + 3]! - pz, q = dx * dx + dz * dz;
+        if (q < best) { best = q; kind = a[i] === INST.bikes ? 1 : 2; }
+      }
+    }
+    return kind;
+  }
   roams(x: number, z: number): boolean { return this.inside(x, z, -3.01) || (this.gorge?.cellAt(x, z) ?? -1) >= 0; }
   get gorge(): Gorge | null { return this.files.land?.gorge ?? null; }
   /** Верх тротуара: камера не должна уходить ниже. */
@@ -331,6 +349,15 @@ export class City implements WorldModel {
     let best = 0, bd = Infinity;
     for (let i = 0; i < g.points.length; i += 30) { const d = (g.points[i]! - x) ** 2 + (g.points[i + 2]! - z) ** 2; if (d < bd) { bd = d; best = i; } }
     return g.nearest(g.points[best]!, g.points[best + 2]!);
+  }
+
+  /** На проезжей части ли точка, с запасом pad. */
+  onRoad(x: number, z: number, pad = 0): boolean {
+    for (const id of this.streets.get((Math.floor(x / STREET_CELL) + 512) * 1024 + Math.floor(z / STREET_CELL) + 512) ?? []) {
+      const e = this.edges[id]!, l = e.line, r = e.width / 2 + pad;
+      for (let i = 2; i < l.length; i += 2) { const ax = l[i - 2]!, az = l[i - 1]!, ex = l[i]! - ax, ez = l[i + 1]! - az, t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))); if ((ax + ex * t - x) ** 2 + (az + ez * t - z) ** 2 < r * r) return true; }
+    }
+    return false;
   }
 
   /** Название улицы под колёсами. Во дворе остаётся пустым. */

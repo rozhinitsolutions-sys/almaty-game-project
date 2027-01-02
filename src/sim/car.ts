@@ -92,8 +92,8 @@ export class Car {
   private readonly planar: PlanarState = { vx: 0, vy: 0, yawRate: 0 };
   private readonly pIn: PlanarInput = { steer: 0, drive: 0, brake: 0, handbrake: false, gripFront: 1, gripRear: 1, rearLateral: 1, drag: 0, yawTarget: 0, yawAssist: 0, holdDrift: true };
   private readonly pOut: PlanarOutput = { ax: 0, ay: 0, slipFront: 0, slipRear: 0, wheelspin: 0 };
-  private readonly fwd: V3 = { x: 0, y: 0, z: 1 };
-  private readonly left: V3 = { x: 1, y: 0, z: 0 };
+  readonly fwd: V3 = { x: 0, y: 0, z: 1 };
+  readonly left: V3 = { x: 1, y: 0, z: 0 };
   private readonly up: V3 = { x: 0, y: 1, z: 0 };
   private readonly tmp: V3 = { x: 0, y: 0, z: 0 };
   private readonly tmp2: V3 = { x: 0, y: 0, z: 0 };

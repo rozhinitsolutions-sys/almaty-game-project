@@ -7,11 +7,14 @@ import { clamp, wrapAngle } from '../world/math';
 import type { Simulation } from '../sim/simulation';
 import { feetMaterial } from './cars';
 import { Humans, outfit, type Outfit } from './humans';
-import { emptyStance, poseMatrices, type SkyStance } from './pose';
+import { Cycles, frameOf } from './cycles';
+import type { Glows } from './glow';
+import type { F } from './light';
+import { emptyStance, type Mounted, poseMatrices, type SkyStance } from './pose';
 import { Umbrellas } from './umbrellas';
 
 /** Друг по сети: что с ним сейчас. Заполняет FriendsView. */
-export interface Guest { on: boolean; hero: HeroId; kind: 'walk' | 'seat' | 'sky'; x: number; y: number; z: number; yaw: number; gait: number; speed: number; fall: number; air: number; steer: number; readonly seat: Float32Array; readonly sky: SkyStance; sitting: number; wear: number; worn: number; /** Пассажир: руки не на руле. */ calm: boolean }
+export interface Guest { on: boolean; hero: HeroId; kind: 'walk' | 'seat' | 'sky'; /** Под ним велосипед (1) или самокат (2). */ ride: number; /** Сглаженный наклон, подъём и путь. */ lean: number; rolled: number; course: number; x: number; y: number; z: number; yaw: number; gait: number; speed: number; fall: number; air: number; steer: number; readonly seat: Float32Array; readonly sky: SkyStance; sitting: number; wear: number; worn: number; /** Пассажир: руки не на руле. */ calm: boolean }
 const STRIDE = 5, HAND = 10;
 /** Прохожие и герой. */
 const LOST = CONFIG.calls.kinds.lost.items;
@@ -58,15 +61,16 @@ export class CrowdView {
   steer = 0; driving = false;
   /** Сколько от таза до макушки у сидящего героя, м. */
   sitting = 0.8;
-  readonly guests: readonly Guest[] = Array.from({ length: CONFIG.online.most }, () => ({ on: false, calm: false, hero: 'man' as HeroId, kind: 'walk' as const, x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, air: 0, steer: 0, seat: new Float32Array(12), sky: { open: 0, dive: 0, bank: 0, swing: 0, brake: 0 }, sitting: 0.8, wear: 0, worn: -1 }));
+  readonly guests: readonly Guest[] = Array.from({ length: CONFIG.online.most }, () => ({ on: false, calm: false, hero: 'man' as HeroId, kind: 'walk' as const, ride: 0, lean: 0, rolled: 0, course: 0, x: 0, y: 0, z: 0, yaw: 0, gait: 0, speed: 0, fall: 0, air: 0, steer: 0, seat: new Float32Array(12), sky: { open: 0, dive: 0, bank: 0, swing: 0, brake: 0 }, sitting: 0.8, wear: 0, worn: -1 }));
   private readonly was = new Float32Array(3);
   private readonly now = new Float32Array(3);
   private time = 0;
   private frame = 0;
   private air = 0;
 
-  constructor(sim: Simulation, models: { meta: PeopleMeta; meshes: Map<string, PackedMesh> }, noise: THREE.Texture, atlas: THREE.DataArrayTexture) {
-    this.sim = sim;
+  private dt = 0;
+  constructor(sim: Simulation, models: { meta: PeopleMeta; meshes: Map<string, PackedMesh> }, noise: THREE.Texture, atlas: THREE.DataArrayTexture, lit: F) {
+    this.sim = sim; this.cycles = new Cycles(noise, lit);
     this.feet.frustumCulled = false; this.feet.renderOrder = 1; this.feet.count = 0; this.feet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const n = sim.people?.list.length ?? 0;
     this.heroRow = n; this.lostRow = n + 1 + CONFIG.online.most;
@@ -95,6 +99,20 @@ export class CrowdView {
     const push = firm ? clamp(((v - this.pace) / dt) * 0.012, -0.12, 0.13) : 0, bank = firm ? clamp((-wrapAngle(w.yaw - this.course) / dt) * v * 0.012, -0.16, 0.16) : 0;
     this.pace = v; this.course = w.yaw;
     this.push += (push - this.push) * k; this.bank += (bank - this.bank) * k;
+  }
+  readonly cycles: Cycles;
+  /** Свечение фар: заполняет вид. */
+  glows: Glows | null = null;
+  private readonly rig: Mounted = { kind: 0, m: new Float32Array(12), steer: 0, rest: 1, up: 0 };
+  private rest = 1; private up = 0;
+  private readonly lain = new Float32Array(12);
+  /** Поза седока. lean — наклон влево, rest — нога на земле, up — стоит на педалях. */
+  private astride(kind: number, x: number, y: number, z: number, yaw: number, pitch: number, lean: number, steer: number, rest: number, up: number, rolled: number): void {
+    const { rig, s } = this;
+    rig.kind = kind; rig.steer = steer; rig.rest = rest; rig.up = up; s.mount = rig;
+    frameOf(rig.m, x, y, z, yaw, pitch, lean + rest * 0.05);
+    this.cycles.put(kind as 1 | 2, rig.m, steer, s.gait, rolled);
+    if (this.glows) this.cycles.shine(rig.m, kind as 1 | 2, this.sim.clock.night, this.glows);
   }
   /** Сменить героя или его одежду. */
   become(id: HeroId, wear = 0): void {
@@ -129,9 +147,16 @@ export class CrowdView {
       if (g.kind === 'seat') { s.seat = g.seat; s.hands = g.calm ? 0 : 1; s.steer = g.steer; s.look = g.calm ? Math.sin(this.time * 0.33 + i) * 0.5 : g.steer * 0.35; }
       else if (g.kind === 'sky') s.sky = g.sky;
       else { s.gait = g.gait; s.speed = g.speed; s.fall = g.fall; s.air = g.air; }
+      if (g.kind === 'walk' && g.ride && g.fall < 0.1) {
+        // Наклон и путь по сети не идут: их видно по тому, как он едет.
+        const turn = wrapAngle(g.yaw - g.course), rate = this.dt > 0 && Math.abs(turn) < 0.5 ? turn / this.dt : 0;
+        g.lean += (clamp(Math.atan((g.speed * rate) / 9.8), -0.5, 0.5) - g.lean) * Math.min(1, this.dt * 6); g.rolled += g.speed * this.dt; s.speed = 0;
+        this.astride(g.ride, g.x, g.y, g.z, g.yaw, 0, g.lean, clamp(rate / Math.max(2, g.speed), -0.5, 0.5), clamp(1 - g.speed, 0, 1), 0, g.rolled);
+      }
+      g.course = g.yaw;
       const x = g.kind === 'seat' ? g.seat[3]! : g.x, z = g.kind === 'seat' ? g.seat[11]! : g.z, d = Math.hypot(x - cam.x, z - cam.z);
       humans.put(row, look.body, look.scale, s, d < 16 ? 0 : d < 45 ? 1 : 2);
-      s.seat = null; s.sky = null; s.hands = s.steer = 0;
+      s.seat = null; s.sky = null; s.mount = null; s.hands = s.steer = 0;
     }
   }
 
@@ -162,8 +187,8 @@ export class CrowdView {
   behind = false;
   update(alpha: number, dt: number, camera: THREE.Camera): void {
     const { sim, humans, prev, cur, s } = this;
-    this.time += dt; this.frame++;
-    humans.begin(); this.umbrellas.begin(); this.feet.count = 0;
+    this.time += dt; this.frame++; this.dt = dt;
+    humans.begin(); this.cycles.begin(); this.umbrellas.begin(); this.feet.count = 0;
     const pours = sim.weather.rain > 0.3;
     const cam = camera.position, f = camera.matrixWorld.elements, fx = -f[8]!, fz = -f[10]!;
     s.talk = 0;
@@ -194,8 +219,13 @@ export class CrowdView {
       s.gait = this.was[1]! + (this.now[1]! - this.was[1]!) * alpha; s.fall = this.was[2]! + (this.now[2]! - this.was[2]!) * alpha; s.fallYaw = w.fallYaw;
       this.weigh(w, dt); s.push = this.push; s.bank = this.bank;
       s.speed = w.speed; s.air = this.air; s.look = 0; s.time = this.time; s.seed = 0.4;
+      if (w.mount) {
+        const c = w.cycle, k = Math.min(1, dt * 7); s.speed = 0;
+        this.rest += (clamp(1.2 - Math.abs(c.v) * 1.4, 0, 1) - this.rest) * k; this.up += ((w.mount === 1 && w.standing ? c.effort : 0) - this.up) * Math.min(1, dt * 4);
+        this.astride(w.mount, s.x, s.y, s.z, s.yaw, c.pitch, c.lean + (w.mount === 1 ? Math.sin(s.gait) * 0.07 * this.up : 0), c.steer, this.rest, this.up, c.rolled);
+      }
       humans.put(this.heroRow, this.heroLook.body, this.heroLook.scale, s, 0);
-      s.push = s.bank = 0;
+      s.push = s.bank = 0; s.mount = null;
       if (this.air < 0.9) this.ground(s.x, s.y, s.z, (0.95 + s.fall * 0.7) * (1 - this.air * 0.8));
     }
     if (sim.mode === 'cabin' && sim.fair?.on && this.park) {
@@ -237,6 +267,9 @@ export class CrowdView {
       this.back.set(poseMatrices.subarray(24, 36));
     }
     this.company(cam); this.strays(cam);
+    const q = sim.cycle;
+    if (q.kind && (q.x - cam.x) ** 2 + (q.z - cam.z) ** 2 < 150 ** 2) { frameOf(this.lain, q.x, q.y + (q.lying ? 0.05 : 0), q.z, q.yaw, 0, q.lying ? 1.42 : 0.13); this.cycles.put(q.kind, this.lain, q.lying ? 0.7 : 0.4, 0.6, 0); }
+    this.cycles.end();
     humans.end(); this.feet.instanceMatrix.needsUpdate = true;
   }
 }

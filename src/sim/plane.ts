@@ -147,14 +147,14 @@ export class Plane {
       const { bank, climb, dive } = C.arcade;
       // Ось x корпуса смотрит влево: крен влево это вращение вокруг носа в минус.
       const wantBank = this.onGround ? 0 : clamp(input.roll + input.yaw, -1, 1) * bank, path = Math.asin(clamp(vel.y / v, -1, 1));
-      ail = clamp((wantBank - this.bank) * 2.6 + spin.z * 0.75, -1, 1);
+      ail = clamp((wantBank - this.bank) * C.arcade.aileron + spin.z * C.arcade.calm, -1, 1);
       if (this.onGround) el = input.pitch > 0 && v > 24 ? 0.55 * input.pitch : 0;
       else {
         // Держим угол траектории, а не носа: отпустил рычаг, самолёт выровнялся и дальше держит эту высоту.
         if (Math.abs(input.pitch) > 0.04) this.level = false; else if (!this.level && Math.abs(path) < 0.05) { this.level = true; this.hold = pos.y; }
         this.hold = this.level ? clamp(this.hold, pos.y - 30, pos.y + 30) : pos.y;
-        const goal = Math.abs(input.pitch) <= 0.04 ? clamp((this.hold - pos.y) * 0.012, -0.1, 0.1) : input.pitch > 0 ? input.pitch * climb * clamp((v - 27) / 14, 0.12, 1) : input.pitch * dive;
-        const need = clamp((goal - path) * 2.4, -0.5, 0.75) / Math.max(0.35, Math.cos(this.bank));
+        const goal = Math.abs(input.pitch) <= 0.04 ? (this.level ? clamp((this.hold - pos.y) * 0.012, -0.1, 0.1) : path * -C.arcade.even) : input.pitch > 0 ? input.pitch * climb * clamp((v - 27) / 14, 0.12, 1) : input.pitch * dive;
+        const need = clamp((goal - path) * C.arcade.pitch, -C.arcade.push, C.arcade.pull) / Math.max(0.35, Math.cos(this.bank));
         // Угол атаки, который даёт нужную перегрузку; до срыва остаётся запас.
         const g = (C.mass * G * Math.max(0.35, Math.cos(path)) * (1 / Math.max(0.42, Math.cos(this.bank)) + need * clamp(v / 45, 0.3, 1.5))) / Math.max(200, q * C.area);
         const a = clamp((g - lift.zero - bonus) / lift.slope, -0.2, edge - 0.045);
@@ -166,13 +166,14 @@ export class Plane {
       // Педали сами гасят скольжение; на земле они поворачивают носовое колесо.
       rud = this.onGround ? clamp(input.roll + input.yaw, -1, 1) : clamp(beta * 3 + input.yaw * 0.5, -1, 1);
     }
-    surface.elevator += (el - surface.elevator) * Math.min(1, dt * 9); surface.aileron += (ail - surface.aileron) * Math.min(1, dt * 9); surface.rudder += (rud - surface.rudder) * Math.min(1, dt * 9);
+    const quick = Math.min(1, dt * (this.mode === 'arcade' ? C.arcade.servo : 9));
+    surface.elevator += (el - surface.elevator) * quick; surface.aileron += (ail - surface.aileron) * quick; surface.rudder += (rud - surface.rudder) * quick;
     // Моменты: устойчивость, рули, гашение вращения воздухом. Обдув винта помогает хвосту на малой скорости.
     const tail = auth + this.rpm * 0.12, trim = this.mode === 'simulator' ? 0.035 : 0;
     torque.x = inertia.pitch * (-(surface.elevator + trim) * (this.mode === 'arcade' ? 2.9 : 2.1) * tail * (0.35 + 0.65 * keep) + (alpha - 0.03) * 7.5 * auth * (this.mode === 'arcade' ? 0.35 : 1) - spin.x * 3.4 * Math.sqrt(auth));
     // Лево корпуса это +X: положительный момент по x опускает нос.
     torque.y = inertia.yaw * (surface.rudder * 1.5 * tail + beta * 4.2 * auth - spin.y * 1.7 * Math.sqrt(auth) + (this.mode === 'simulator' ? surface.aileron * -0.12 * air : 0));
-    torque.z = inertia.roll * (-surface.aileron * 6.2 * air - spin.z * 4.6 * Math.sqrt(auth) + (this.bank * 0.12 + beta * 1.1) * auth);
+    torque.z = inertia.roll * (-surface.aileron * (this.mode === 'arcade' ? C.arcade.roll : 6.2) * air - spin.z * 4.6 * Math.sqrt(auth) + (this.bank * 0.12 + beta * 1.1) * auth);
     // Срыв: одно крыло перестаёт держать раньше другого, нос падает сам.
     if (over > 0.2 && !this.onGround) { if (over < 0.3) this.wingDrop = Math.sin(this.time * 7.3) > 0 ? 1 : -1; torque.z += inertia.roll * this.wingDrop * over * (this.mode === 'simulator' ? 2.6 : 0.5); torque.x += inertia.pitch * over * 1.5; }
     this.wheels(input, v, dt);

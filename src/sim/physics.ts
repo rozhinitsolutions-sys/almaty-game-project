@@ -49,6 +49,12 @@ export interface PhysicsWorld {
   /** Есть ли земля вокруг точки. */
   solid(x: number, z: number): boolean;
   colliderTiles: number;
+  /** Предметы улицы в квадрате карты; нет, если он не загружен. */
+  posts(tx: number, tz: number): Post[] | undefined;
+  /** Убирает столкновение сбитого предмета. */
+  fell(p: Post): void;
+  /** Предмет снова стоит: появится при следующей догрузке. */
+  raise(id: number): void;
 }
 
 let ready: Promise<void> | null = null;
@@ -59,6 +65,14 @@ const KINDS: readonly SurfaceKind[] = ['asphalt', 'paving', 'paving', 'ground', 
 const POSTS: Record<number, readonly [number, number]> = {
   [INST.lamp]: [0.09, 5], [INST.bin]: [0.24, 0.9], [INST.bollard]: [0.11, 0.8],
 };
+/** Скамья, стойка, клумба, стенд и прокат: половины сторон. */
+const BOXES: Record<number, [number, number, number]> = { [INST.bench]: [0.8, 0.4, 0.28], [INST.rack]: [0.95, 0.4, 0.2], [INST.planter]: [0.75, 0.38, 0.75], [INST.poster]: [0.66, 1.3, 0.11], [INST.bikes]: [0.14, 0.5, 0.8], [INST.scooters]: [0.12, 0.5, 0.5] };
+/** Светофор в общем списке того, что можно сбить; yaw у него — номер светофора. */
+export const SIGNAL = 100;
+/** Указатель с названиями улиц; yaw — его номер. */
+export const PLATE = 101;
+/** Предмет, который стоит на улице сам по себе. */
+export interface Post { id: number; kind: number; x: number; y: number; z: number; yaw: number; collider: RAPIER.Collider }
 /** Толщина стволов по породам. */
 const TRUNKS: Record<number, number> = { [TREE.poplar]: 0.26, [TREE.elm]: 0.24, [TREE.oak]: 0.25, [TREE.birch]: 0.15, [TREE.spruce]: 0.18, [TREE.apple]: 0.12 };
 
@@ -71,7 +85,9 @@ class CityColliders {
   private readonly world: RAPIER.World;
   private readonly city: City;
   readonly kinds = new Map<number, SurfaceKind>();
-  readonly tiles = new Map<number, { step: number; list: RAPIER.Collider[]; tx: number; tz: number }>();
+  readonly tiles = new Map<number, { step: number; list: RAPIER.Collider[]; posts: Post[]; tx: number; tz: number }>();
+  /** Что сбито: эти предметы при догрузке не встают. */
+  readonly down = new Set<number>();
 
   constructor(world: RAPIER.World, city: City) {
     this.world = world;
@@ -90,7 +106,7 @@ class CityColliders {
       const d = City.tileDistance(t.mesh.tx, t.mesh.tz, x, z);
       if (d > CONFIG.city.colliders) continue;
       let c = this.tiles.get(t.key);
-      if (!c) this.tiles.set(t.key, (c = { step: 0, list: [], tx: t.mesh.tx, tz: t.mesh.tz }));
+      if (!c) this.tiles.set(t.key, (c = { step: 0, list: [], posts: [], tx: t.mesh.tx, tz: t.mesh.tz }));
       while (c.step < STEPS && (d < CONFIG.city.urgent || budget > 0)) { this.build(t.mesh, c); c.step++; budget--; }
     }
   }
@@ -136,7 +152,7 @@ class CityColliders {
     return t !== undefined && t.step >= STEPS;
   }
 
-  private build(m: TileMesh, t: { step: number; list: RAPIER.Collider[] }): void {
+  private build(m: TileMesh, t: { step: number; list: RAPIER.Collider[]; posts: Post[] }): void {
     const ox = m.tx * TILE, oz = m.tz * TILE;
     const add = (d: RAPIER.ColliderDesc, group: number, friction: number) => {
       const c = this.world.createCollider(d.setCollisionGroups(group).setFriction(friction));
@@ -159,18 +175,26 @@ class CityColliders {
         add(RAPIER.ColliderDesc.cylinder(1.4, r).setTranslation(x, this.city.topAt(x, z) + 1.4, z), THINGS, 0.2);
       }
     } else {
-      const a = m.things;
+      const a = m.things, { down } = this, key = City.key(m.tx, m.tz);
+      const post = (i: number, kind: number, x: number, y: number, z: number, yaw: number, d: RAPIER.ColliderDesc, friction = 0.2): void => {
+        const id = key * 8192 + i;
+        if (!down.has(id)) t.posts.push({ id, kind, x, y, z, yaw, collider: add(d, THINGS, friction) });
+      };
       for (let i = 0; i < a.length; i += THING_STRIDE) {
-        const kind = a[i]!, x = a[i + 1]! + ox, y = a[i + 2]!, z = a[i + 3]! + oz;
-        const post = POSTS[kind];
-        if (post) add(RAPIER.ColliderDesc.cylinder(post[1] / 2, post[0]).setTranslation(x, y + post[1] / 2, z), THINGS, 0.2);
-        else if (kind === INST.bench) add(RAPIER.ColliderDesc.cuboid(0.8, 0.4, 0.28).setTranslation(x, y + 0.4, z).setRotation(yawQuat(a[i + 4]!)), THINGS, 0.3);
-        else if (kind === INST.busstop) add(RAPIER.ColliderDesc.cuboid(1.7, 1.2, 0.06).setTranslation(x - Math.sin(a[i + 4]!) * 0.62, y + 1.2, z - Math.cos(a[i + 4]!) * 0.62).setRotation(yawQuat(a[i + 4]!)), THINGS, 0.2);
+        const kind = a[i]!, x = a[i + 1]! + ox, y = a[i + 2]!, z = a[i + 3]! + oz, yaw = a[i + 4]!, n = i / THING_STRIDE;
+        const round = POSTS[kind], flat = BOXES[kind];
+        if (round) post(n, kind, x, y, z, yaw, RAPIER.ColliderDesc.cylinder(round[1] / 2, round[0]).setTranslation(x, y + round[1] / 2, z));
+        else if (flat) post(n, kind, x, y, z, yaw, RAPIER.ColliderDesc.cuboid(flat[0], flat[1], flat[2]).setTranslation(x, y + flat[1], z).setRotation(yawQuat(yaw)), 0.3);
+        else if (kind === INST.busstop) add(RAPIER.ColliderDesc.cuboid(1.7, 1.2, 0.06).setTranslation(x - Math.sin(yaw) * 0.62, y + 1.2, z - Math.cos(yaw) * 0.62).setRotation(yawQuat(yaw)), THINGS, 0.2);
       }
-      for (const s of this.city.signals) {
-        if (Math.floor(s.x / TILE) !== m.tx || Math.floor(s.z / TILE) !== m.tz) continue;
-        add(RAPIER.ColliderDesc.cylinder(1.7, 0.09).setTranslation(s.x, this.city.topAt(s.x, s.z) + 1.7, s.z), THINGS, 0.2);
-      }
+      this.city.signals.forEach((s, i) => {
+        if (Math.floor(s.x / TILE) !== m.tx || Math.floor(s.z / TILE) !== m.tz) return;
+        const y = this.city.topAt(s.x, s.z); post(4096 + (i % 2048), SIGNAL, s.x, y, s.z, i, RAPIER.ColliderDesc.cylinder(1.7, 0.09).setTranslation(s.x, y + 1.7, s.z));
+      });
+      this.city.plates.list.forEach((s, i) => {
+        if (Math.floor(s.x / TILE) !== m.tx || Math.floor(s.z / TILE) !== m.tz) return;
+        const y = this.city.topAt(s.x, s.z); post(6144 + (i % 2048), PLATE, s.x, y, s.z, i, RAPIER.ColliderDesc.cylinder(1.5, 0.05).setTranslation(s.x, y + 1.5, s.z));
+      });
       const f = m.fences;
       for (let i = 0; i < f.length; i += FENCE_OUT) {
         const dx = f[i + 3]! - f[i]!, dz = f[i + 5]! - f[i + 2]!, h = f[i + 6]!;
@@ -321,6 +345,16 @@ export function createPhysics(model: TestgroundModel | City): PhysicsWorld {
     surfaceOf: (c, x, z) => (model.kind === 'city' ? colliders!.kinds.get(c.handle) ?? 'paving' : model.surfaceAt(x, z)),
     stream: (x, z) => { colliders?.stream(x, z); wild?.stream(x, z); },
     solid: (x, z) => (model.kind !== 'city' ? true : model.detailTile(Math.floor(x / TILE), Math.floor(z / TILE)) >= 0 ? colliders!.solid(x, z) : wild!.solid(x, z)),
+    posts: (tx, tz) => colliders?.tiles.get(City.key(tx, tz))?.posts,
+    fell: (p) => {
+      const t = colliders?.tiles.get(Math.floor(p.id / 8192));
+      colliders?.down.add(p.id);
+      if (!t) return;
+      const i = t.posts.indexOf(p), k = t.list.indexOf(p.collider);
+      if (i >= 0) t.posts.splice(i, 1);
+      if (k >= 0) { t.list.splice(k, 1); colliders!.kinds.delete(p.collider.handle); world.removeCollider(p.collider, false); }
+    },
+    raise: (id) => { colliders?.down.delete(id); },
     get colliderTiles() { return colliders?.tiles.size ?? 0; },
   };
 }

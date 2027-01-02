@@ -176,6 +176,20 @@ export class ChaseCamera {
     this.finish(0);
   }
 
+  /** За велосипедом и самокатом: камера идёт следом, на ходу отстаёт, в повороте чуть кренится. */
+  cycle(w: Walker, pos: THREE.Vector3, dt: number): void {
+    const cam = this.camera, R = CONFIG.cycle.camera, v = w.cycle.v;
+    this.tick(dt);
+    if (this.idle > W.returnDelay && v > 0.8) { this.orbitYaw += wrapAngle(w.yaw - this.heading) * damp(R.follow * Math.min(1, v / 4), dt); this.orbitPitch -= this.orbitPitch * damp(1.2, dt); }
+    cam.fov += (W.fov + 12 * smoothstep(3, 16, v) - cam.fov) * damp(3, dt);
+    this.y += (pos.y - this.y) * damp(12, dt);
+    const yaw = this.heading, pitch = this.orbitPitch + 0.12, s = Math.sin(yaw), c = Math.cos(yaw), far = R.distance, flat = Math.cos(pitch) * far, ay = this.y + R.height;
+    cam.position.set(pos.x - s * flat, ay + Math.sin(pitch) * far, pos.z - c * flat);
+    this.keepClear(pos.x, ay, pos.z, 0.2, dt);
+    this.look.set(pos.x + s * 7 * Math.cos(pitch), ay - 0.25 - Math.sin(pitch) * 7, pos.z + c * 7 * Math.cos(pitch));
+    this.finish(Math.max(0, v - 9) * 0.0004);
+  }
+
   /** За самолётом и вертолётом: камера чуть отстаёт в вираже и немного кренится вместе с ним. */
   fly(p: Craft, pos: THREE.Vector3, quat: THREE.Quaternion, dt: number, F: (typeof C)['plane'] | (typeof C)['heli'] = C.plane): void {
     const cam = this.camera;

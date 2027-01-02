@@ -31,7 +31,7 @@ export const ROOF = { flat: 0, hip: 1, gable: 2, pyramid: 3, dome: 4 } as const;
 
 export const TREE = { poplar: 0, elm: 1, oak: 2, birch: 3, spruce: 4, apple: 5 } as const;
 export const TREE_COUNT = 6;
-export const INST = { lamp: 0, bench: 1, bin: 2, bollard: 3, busstop: 4, car: 5 } as const;
+export const INST = { lamp: 0, bench: 1, bin: 2, bollard: 3, busstop: 4, car: 5, bikes: 6, scooters: 7, rack: 8, planter: 9, poster: 10 } as const;
 /** Поля здания: base, bottom, top, facade, высота этажа, seed, rings start, rings count, flags, roof, цвет стены, цвет крыши */
 export const BLD_STRIDE = 12;
 export const BLD_FLAG = { shop: 1, homes: 2, arch: 4 } as const;

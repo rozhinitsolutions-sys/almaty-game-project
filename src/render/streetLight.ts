@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, exp, float, length, positionGeometry, smoothstep, varying, vec4 } from 'three/tsl';
 import type { City } from '../world/city';
-import { KERB, TILE } from '../world/format';
+import { KERB, TILE, INST } from '../world/format';
+import type { Fallen, Felled } from '../sim/felled';
 import { DETAIL_KIND, DETAIL_STRIDE } from '../world/houses';
 import type { Glows } from './glow';
 import { LAMP_CELLS as N, LAMP_SIZE, lampMap, U } from './light';
@@ -63,7 +64,12 @@ export class StreetLight {
   }
 
   /** Пересобирает карту вокруг игрока: редко, когда он проехал несколько метров. */
-  refresh(x: number, z: number): void {
+  /** Сбитые фонари: место светильника. Погасший не светит ни на дорогу, ни сам. */
+  private out: readonly Fallen[] = [];
+  private broken(x: number, z: number): boolean { for (const f of this.out) if (f.kind === INST.lamp && Math.abs(f.x - x) < 2.2 && Math.abs(f.z - z) < 2.2) return true; return false; }
+
+  refresh(x: number, z: number, felled: Felled | null = null): void {
+    this.out = felled?.list ?? [];
     const { base, all, near } = this, R = LAMP_SIZE / 2;
     // Угол карты стоит на целых ячейках, иначе свет дрожит.
     U.lampAt.value.set(Math.round((x - R) / CELL) * CELL, Math.round((z - R) / CELL) * CELL);
@@ -72,6 +78,7 @@ export class StreetLight {
     for (let i = 0; i < all.length / 4; i++) {
       const o = i * 4, dx = all[o]! - x, dz = all[o + 2]! - z;
       if (Math.abs(dx) > R + 10 || Math.abs(dz) > R + 10) continue;
+      if (this.out.length && this.broken(all[o]!, all[o + 2]!)) continue;
       if (this.count < near.length && dx * dx + dz * dz < NEAR * NEAR) near[this.count++] = i;
       const cold = all[o + 3]! > 0;
       this.splat(base, all[o]!, all[o + 2]!, cold ? COLD : WARM, cold ? 0.46 : 0.52, 6.4, 18);
